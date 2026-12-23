@@ -53,7 +53,7 @@ struct FaderColumn: View {
         VStack(alignment: .leading, spacing: 0) {
             Text("Fader principale").font(.system(size: 14, weight: .semibold))
             BigNumber(text: model.isConnected ? Format.decibels(model.decibels) : "—", unit: model.isConnected ? "dB" : nil)
-                .foregroundStyle(model.canUseFader ? Color.primary : .soft)
+                .foregroundStyle(model.canControlOutput ? Color.primary : .soft)
                 .contentShape(Rectangle())
                 .onTapGesture(count: 2) { model.returnToUnity() }
                 .help("Doppio clic: torna a 0 dB")
@@ -64,10 +64,10 @@ struct FaderColumn: View {
             }
             .padding(.vertical, 14)
             Group {
-                if model.canUseFader && !model.isAtUnity {
+                if model.canControlOutput && !model.isAtUnity {
                     Button("Torna a 0 dB") { model.returnToUnity() }
                 } else {
-                    Text(model.canUseFader ? "Al valore standard" : "").font(.callout).foregroundStyle(Color.soft)
+                    Text(model.canControlOutput ? "Al valore standard" : "").font(.callout).foregroundStyle(Color.soft)
                 }
             }
             .frame(height: 28)
@@ -77,7 +77,7 @@ struct FaderColumn: View {
 
     private var fader: some View {
         let position = CGFloat(model.faderPosition)
-        let enabled = model.canUseFader
+        let enabled = model.canControlOutput
         return ZStack(alignment: .bottom) {
             Capsule().fill(Color.edge.opacity(0.55)).frame(width: 6, height: laneHeight + 16).offset(y: 8)
             if enabled {

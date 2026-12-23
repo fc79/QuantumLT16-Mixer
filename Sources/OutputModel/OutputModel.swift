@@ -52,11 +52,12 @@ public final class OutputModel {
     // MARK: State
 
     public var isConnected: Bool { status == .connected }
-    public var isMuted: Bool { isOn(.mute) }
-    public var isMono: Bool { isOn(.mono) }
+    /// What is heard: with the mixer off the card keeps mute, mono and fader
+    /// but applies none of them.
+    public var isMuted: Bool { isMixerOn && isOn(.mute) }
+    public var isMono: Bool { isMixerOn && isOn(.mono) }
     public var isMixerOn: Bool { isOn(.mixer) }
-    /// With the mixer off, mute and fader have no effect on the card.
-    public var canUseFader: Bool { isConnected && isMixerOn }
+    public var canControlOutput: Bool { isConnected && isMixerOn }
     /// Confirmed, in dB.
     public var decibels: Double { FaderScale.decibels(at: volume) }
     public var isAtUnity: Bool { abs(decibels) < 0.05 }
@@ -70,7 +71,7 @@ public final class OutputModel {
 
     public var look: Look {
         if !isConnected { return .notConnected }
-        if isMuted && isMixerOn { return .muted }
+        if isMuted { return .muted }
         return isMono ? .mono : .stereo
     }
 
@@ -106,8 +107,8 @@ public final class OutputModel {
 
     // MARK: Commands
 
-    public func toggleMute() { if canUseFader { send(.mute, isMuted ? 0 : 1) } }
-    public func toggleMono() { if isConnected { send(.mono, isMono ? 0 : 1) } }
+    public func toggleMute() { if canControlOutput { send(.mute, isMuted ? 0 : 1) } }
+    public func toggleMono() { if canControlOutput { send(.mono, isMono ? 0 : 1) } }
 
     /// Turns the mixer on or off, or sets `question` first.
     public func toggleMixer() {
@@ -144,7 +145,7 @@ public final class OutputModel {
 
     /// While dragging: at most one message every 1/30 s, always the latest.
     public func dragFader(to position: Float) {
-        guard canUseFader else { return }
+        guard canControlOutput else { return }
         ramp?.cancel()
         ramp = nil
         isDragging = true
@@ -174,7 +175,7 @@ public final class OutputModel {
 
     /// Steps of the keyboard and of VoiceOver.
     public func nudgeFader(by step: Double) {
-        guard canUseFader else { return }
+        guard canControlOutput else { return }
         let halves = ((FaderScale.decibels(at: faderPosition) + step) * 2).rounded() / 2
         dragFader(to: FaderScale.position(of: halves))
         endDrag()
@@ -182,7 +183,7 @@ public final class OutputModel {
 
     /// Back to 0 dB. Upwards it takes a second: no sudden jump in the speakers.
     public func returnToUnity() {
-        guard canUseFader, !isAtUnity else { return }
+        guard canControlOutput, !isAtUnity else { return }
         stopMoving()
         let start = decibels
         guard start < 0 else { return send(.volume, FaderScale.unity) }

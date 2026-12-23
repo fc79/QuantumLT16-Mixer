@@ -150,10 +150,12 @@ struct OutputModelTests {
         model.toggleMixer()
         model.answer(true)
         #expect(await eventually { !model.isMixerOn })
-        #expect(model.look == .stereo)  // mute has no effect now
-        // Mute and fader do nothing with the mixer off.
+        // Mute, mono and fader do nothing with the mixer off.
+        daemon.change("main/ch1/mono", to: 1)
+        try? await Task.sleep(for: .milliseconds(100))
+        #expect(model.look == .stereo && !model.isMono && !model.isMuted)
         let sent = daemon.received
-        model.toggleMute(); model.dragFader(to: 0.1); model.nudgeFader(by: 1); model.returnToUnity()
+        model.toggleMute(); model.toggleMono(); model.dragFader(to: 0.1); model.nudgeFader(by: 1); model.returnToUnity()
         try? await Task.sleep(for: .milliseconds(100))
         #expect(daemon.received == sent)
         model.stop()
@@ -179,7 +181,7 @@ struct OutputModelTests {
         #expect(await eventually { model.isMono })
         daemon.stop()
         #expect(await eventually { !model.isConnected })
-        #expect(!model.isMono && !model.canUseFader && model.look == .notConnected)
+        #expect(!model.isMono && !model.canControlOutput && model.look == .notConnected)
         model.stop()
     }
 }

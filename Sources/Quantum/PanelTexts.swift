@@ -15,7 +15,7 @@ extension OutputModel {
         case .unsupported: String(localized: "Versione non riconosciuta")
         case .connected:
             if !isMixerOn {
-                isMono ? String(localized: "Uscita: attiva in mono, mixer spento") : String(localized: "Uscita: attiva, mixer spento")
+                String(localized: "Uscita: attiva, mixer spento")
             } else if isMuted {
                 String(localized: "Uscita: in muto")
             } else {

@@ -13,13 +13,13 @@ struct PanelView: View {
         VStack(alignment: .leading, spacing: 14) {
             header
             HStack(spacing: 10) {
-                SwitchButton(title: "Muto", look: .muted, isOn: model.isMuted && model.isMixerOn, color: .muteRed,
-                             isConnected: model.isConnected, isEnabled: model.canUseFader) { model.toggleMute() }
+                SwitchButton(title: "Muto", look: .muted, isOn: model.isMuted, color: .muteRed,
+                             isConnected: model.isConnected, isEnabled: model.canControlOutput) { model.toggleMute() }
                 SwitchButton(title: "Mono", look: .mono, isOn: model.isMono, color: .switchBlue,
-                             isConnected: model.isConnected, isEnabled: model.isConnected) { model.toggleMono() }
+                             isConnected: model.isConnected, isEnabled: model.canControlOutput) { model.toggleMono() }
             }
             if model.isConnected && !model.isMixerOn {
-                Text("A mixer spento muto e fader non agiscono.").font(.callout).foregroundStyle(Color.soft)
+                Text("A mixer spento muto, mono e fader non agiscono.").font(.callout).foregroundStyle(Color.soft)
             }
             Divider()
             HStack(alignment: .top, spacing: 0) {
