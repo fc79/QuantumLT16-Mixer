@@ -180,10 +180,10 @@ private struct QuestionCard: View {
         ZStack {
             Color.black.opacity(0.4)
             VStack(alignment: .leading, spacing: 10) {
-                Text(question.turnsOn ? "Accendere il mixer?" : "Spegnere il mixer?").font(.headline)
+                Text("Spegnere il mixer?").font(.headline)
                 Text(question.message).fixedSize(horizontal: false, vertical: true)
                 Button { answer(true) } label: {
-                    Text(question.turnsOn ? "Accendi il mixer" : "Spegni il mixer").frame(maxWidth: .infinity)
+                    Text("Spegni il mixer").frame(maxWidth: .infinity)
                 }
                 Button { answer(false) } label: { Text("Annulla").frame(maxWidth: .infinity) }
                     // Return gives the safe answer; Esc too (StatusItemController).

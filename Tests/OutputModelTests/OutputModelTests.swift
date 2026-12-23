@@ -161,14 +161,10 @@ struct OutputModelTests {
         model.stop()
     }
 
-    @Test func asksBeforeTurningTheMixerOnWithOpenInputs() async {
+    @Test func turnsTheMixerOnWithoutAsking() async {
         daemon.change("global/mixerMode", to: 0)
         #expect(await eventually { model.isConnected })
-        model.toggleMixer()
-        #expect(model.question == .turnOnWithOpenInputs(16))
-        for i in 1...16 { daemon.change("line/ch\(i)/mute", to: 1) }
-        #expect(await eventually { model.openInputs == 0 })
-        model.answer(false)
+        #expect(model.openInputs == 16)
         model.toggleMixer()
         #expect(model.question == nil)
         #expect(await eventually { model.isMixerOn })

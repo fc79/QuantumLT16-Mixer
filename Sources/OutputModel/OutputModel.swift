@@ -11,9 +11,8 @@ import UCNetCore
 public final class OutputModel {
     public enum Look: Sendable { case stereo, mono, muted, notConnected }
 
-    /// A change of the mixer that would surprise the ears: ask first.
+    /// Turning the mixer off would bring the sound back at full level: ask first.
     public enum Question: Equatable, Sendable {
-        case turnOnWithOpenInputs(Int)
         case turnOffWhileMuted
         case turnOffWithFaderDown
     }
@@ -110,24 +109,21 @@ public final class OutputModel {
     public func toggleMute() { if canControlOutput { send(.mute, isMuted ? 0 : 1) } }
     public func toggleMono() { if canControlOutput { send(.mono, isMono ? 0 : 1) } }
 
-    /// Turns the mixer on or off, or sets `question` first.
+    /// Turns the mixer on, or off; before turning it off it may set `question`.
     public func toggleMixer() {
         guard isConnected else { return }
         if isMixerOn {
             if isMuted { question = .turnOffWhileMuted; return }
             if decibels < -0.05 { question = .turnOffWithFaderDown; return }
-        } else if openInputs > 0 {
-            question = .turnOnWithOpenInputs(openInputs)
-            return
         }
         send(.mixer, isMixerOn ? 0 : 1)
     }
 
     public func answer(_ yes: Bool) {
-        guard let asked = question else { return }
+        guard question != nil else { return }
         question = nil
         guard yes, isConnected else { return }
-        if case .turnOnWithOpenInputs = asked { send(.mixer, 1) } else { send(.mixer, 0) }
+        send(.mixer, 0)
     }
 
     public func retryLast() {

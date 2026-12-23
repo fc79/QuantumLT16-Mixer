@@ -61,14 +61,8 @@ extension OutputModel {
 }
 
 extension OutputModel.Question {
-    var turnsOn: Bool { if case .turnOnWithOpenInputs = self { true } else { false } }
-
     var message: String {
         switch self {
-        case .turnOnWithOpenInputs(1):
-            String(localized: "1 ingresso è aperto: il microfono o lo strumento collegato si sentirà subito nelle casse.")
-        case .turnOnWithOpenInputs(let count):
-            String(localized: "\(count) ingressi sono aperti: microfoni e strumenti collegati si sentiranno subito nelle casse.")
         case .turnOffWhileMuted:
             String(localized: "Il muto smette di agire: l'audio del Mac torna subito a volume pieno nelle casse.")
         case .turnOffWithFaderDown:
