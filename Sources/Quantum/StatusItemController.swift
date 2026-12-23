@@ -1,0 +1,150 @@
+// The menu bar icon and the popover with the panel. The way the popover opens
+// and closes comes from RoomEQ (StatusItemController.swift), where the reasons
+// are explained: every close is decided here, because on macOS 26 AppKit's own
+// `.transient` behaviour fights with the click on the icon.
+
+import AppKit
+import Observation
+import OutputModel
+import SwiftUI
+
+@MainActor
+final class StatusItemController: NSObject, NSPopoverDelegate {
+    private let model: OutputModel
+    private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+    private let popover = NSPopover()
+    private var monitors: [Any] = []
+
+    init(model: OutputModel) {
+        self.model = model
+        super.init()
+        let host = NSHostingController(rootView: PanelView(model: model))
+        host.sizingOptions = .preferredContentSize
+        popover.contentViewController = host
+        popover.behavior = .applicationDefined
+        popover.delegate = self
+        statusItem.button?.target = self
+        statusItem.button?.action = #selector(toggle)
+        observeIcon()
+        // Activation can arrive after the popover is shown.
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(makePanelKey), name: NSApplication.didBecomeActiveNotification, object: nil)
+    }
+
+    private func observeIcon() {
+        withObservationTracking {
+            statusItem.button?.image = OutputIcon.image(for: model.look)
+            statusItem.button?.setAccessibilityLabel("Quantum: \(model.statusText)")
+            statusItem.button?.toolTip = "Quantum: \(model.statusText)"
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.observeIcon() }
+        }
+    }
+
+    // MARK: Popover
+
+    private var panelWindow: NSWindow? { popover.contentViewController?.view.window }
+
+    @objc private func toggle() {
+        guard let button = statusItem.button else { return }
+        guard !popover.isShown else { return popover.close() }
+        model.setPanelVisible(true)
+        (NSApp as ForcedActivation).activate(ignoringOtherApps: true)
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        makePanelKey()
+        button.highlight(true)
+        installMonitors()
+        DispatchQueue.main.async { [weak self] in self?.makePanelKey() }
+    }
+
+    @objc private func makePanelKey() {
+        guard popover.isShown, let window = panelWindow, !window.isKeyWindow else { return }
+        window.makeKey()
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        model.setPanelVisible(false)
+        statusItem.button?.highlight(false)
+        monitors.forEach(NSEvent.removeMonitor)
+        monitors = []
+    }
+
+    #if DEBUG
+    /// Opens and closes the panel as a click would, prints the result, quits.
+    func checkPopover() {
+        Task {
+            for round in 1...2 {
+                try? await Task.sleep(for: .seconds(1.5))
+                statusItem.button?.performClick(nil)
+                try? await Task.sleep(for: .seconds(1))
+                print("round", round, "open:", popover.isShown, "key:", panelWindow?.isKeyWindow ?? false,
+                      "status:", model.status, "meter:", model.meter.peak != nil, "size:", popover.contentSize)
+                statusItem.button?.performClick(nil)
+                try? await Task.sleep(for: .seconds(1))
+                print("closed:", !popover.isShown, "monitors removed:", monitors.isEmpty)
+            }
+            await checkFader()
+            NSApp.terminate(nil)
+        }
+    }
+
+    /// Real mouse events on the fader (fake card only).
+    private func checkFader() async {
+        guard ProcessInfo.processInfo.environment["QUANTUM_FAKE"] == "1" else { return }
+        statusItem.button?.performClick(nil)
+        try? await Task.sleep(for: .seconds(1))
+        guard let view = popover.contentViewController?.view, let window = view.window else { return }
+        func mouse(_ type: NSEvent.EventType, _ fromTop: CGFloat, clicks: Int = 1) async {
+            let y = view.isFlipped ? fromTop : view.bounds.height - fromTop
+            let event = NSEvent.mouseEvent(
+                with: type, location: view.convert(NSPoint(x: 42, y: y), to: nil), modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                eventNumber: 0, clickCount: clicks, pressure: 1)
+            if let event { NSApp.postEvent(event, atStart: false) }
+            try? await Task.sleep(for: .milliseconds(30))
+        }
+        await mouse(.leftMouseDown, 420); await mouse(.leftMouseUp, 420)
+        try? await Task.sleep(for: .seconds(0.6))
+        print("after a click on the track:", model.decibels)
+        await mouse(.leftMouseDown, 283)
+        for y in stride(from: 288.0, through: 343, by: 5) { await mouse(.leftMouseDragged, y) }
+        await mouse(.leftMouseUp, 343)
+        try? await Task.sleep(for: .seconds(0.6))
+        print("after dragging 60 points down:", model.decibels)
+        for clicks in 1...2 { await mouse(.leftMouseDown, 343, clicks: clicks); await mouse(.leftMouseUp, 343, clicks: clicks) }
+        try? await Task.sleep(for: .seconds(0.5))
+        print("half a second after a double click:", model.decibels)
+        try? await Task.sleep(for: .seconds(1))
+        print("then:", model.decibels)
+    }
+    #endif
+
+    private func installMonitors() {
+        guard monitors.isEmpty else { return }
+        // Clicks in other apps.
+        let outside = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) {
+            [weak self] _ in Task { @MainActor in self?.popover.close() }
+        }
+        // Esc, unless a question in the panel uses it.
+        let escape = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            nonisolated(unsafe) let event = event
+            let swallow = MainActor.assumeIsolated {
+                guard let self, event.keyCode == 53, let window = self.panelWindow, event.window === window else { return false }
+                if self.model.question != nil { self.model.answer(false) } else { self.popover.close() }
+                return true
+            }
+            return swallow ? nil : event
+        }
+        monitors = [outside, escape].compactMap { $0 }
+    }
+}
+
+/// `activate()` does not guarantee activation, and the first click in the
+/// panel would be lost; the deprecated call does. Hidden behind a protocol to
+/// avoid the warning.
+@MainActor
+private protocol ForcedActivation {
+    func activate(ignoringOtherApps flag: Bool)
+}
+
+extension NSApplication: ForcedActivation {}

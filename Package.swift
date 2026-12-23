@@ -17,7 +17,12 @@ let package = Package(
         .target(name: "DaemonLink", dependencies: ["UCNetCore"]),
         // A stand-in for ucdaemon, to test without the card.
         .target(name: "FakeDaemon", dependencies: ["UCNetCore", "DaemonLink"]),
+        // The confirmed state of the output and the four commands.
+        .target(name: "OutputModel", dependencies: ["UCNetCore", "DaemonLink"]),
+        // The app: menu bar icon and panel.
+        .executableTarget(name: "Quantum", dependencies: ["OutputModel", "FakeDaemon"]),
         .testTarget(name: "UCNetCoreTests", dependencies: ["UCNetCore"]),
         .testTarget(name: "DaemonLinkTests", dependencies: ["DaemonLink", "FakeDaemon"]),
+        .testTarget(name: "OutputModelTests", dependencies: ["OutputModel", "FakeDaemon"]),
     ]
 )

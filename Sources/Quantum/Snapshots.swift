@@ -1,0 +1,87 @@
+// Debug only: `Quantum --snapshots <folder>` draws the panel in its main states
+// against the fake daemon, without showing windows or touching the card.
+
+#if DEBUG
+import AppKit
+import DaemonLink
+import FakeDaemon
+import OutputModel
+import SwiftUI
+import UCNetCore
+
+@MainActor
+enum Snapshots {
+    static func write(to folder: URL) {
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        _ = NSApplication.shared
+        let mute = Control.mute.rawValue, mono = Control.mono.rawValue
+        let mixer = Control.mixer.rawValue, volume = Control.volume.rawValue
+        shot("normal", folder)
+        shot("dark-muted", folder, dark: true) { $0.change(mute, to: 1) }
+        shot("dark-fader-down", folder, dark: true) { $0.change(volume, to: 0.45); $0.change(mono, to: 1) }
+        shot("clip", folder) { $0.change(volume, to: 1) }
+        shot("mixer-off", folder) { $0.change(mixer, to: 0) }
+        shot("question", folder, prepare: { $0.change(mute, to: 1) }, act: { $0.toggleMixer() })
+        shot("not-confirmed", folder, prepare: { $0.setConfirms(false) }, act: { $0.toggleMono() })
+        shot("no-card", folder, hasCard: false)
+        icons(folder)
+    }
+
+    private static func shot(
+        _ name: String, _ folder: URL, dark: Bool = false, hasCard: Bool = true,
+        prepare: (FakeDaemon) -> Void = { _ in }, act: (OutputModel) -> Void = { _ in }
+    ) {
+        let daemon = FakeDaemon()
+        daemon.start()
+        prepare(daemon)
+        var settings = LinkSettings()
+        settings.findPorts = { daemon.ports }
+        settings.isCardPresent = { hasCard }
+        settings.isServiceInstalled = { true }
+        settings.confirmTimeout = 0.2
+        let model = OutputModel(settings: settings)
+        model.start()
+        model.setPanelVisible(true)
+        let host = NSHostingView(rootView: PanelView(model: model).background(Color(nsColor: .windowBackgroundColor)))
+        let window = NSWindow(contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: false)
+        window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        window.contentView = host
+        wait(1)
+        act(model)
+        wait(0.6)
+        host.setFrameSize(host.fittingSize)
+        host.layoutSubtreeIfNeeded()
+        wait(0.1)
+        if let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+            host.cacheDisplay(in: host.bounds, to: bitmap)
+            save(bitmap, name, folder)
+        }
+        model.setPanelVisible(false)
+        model.stop()
+        daemon.stop()
+    }
+
+    private static func icons(_ folder: URL) {
+        let looks: [OutputModel.Look] = [.stereo, .mono, .muted, .notConnected]
+        guard let bitmap = NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: 480, pixelsHigh: 110, bitsPerSample: 8, samplesPerPixel: 4,
+            hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
+        NSColor.white.setFill()
+        NSRect(x: 0, y: 0, width: 480, height: 110).fill()
+        for (i, look) in looks.enumerated() {
+            OutputIcon.image(for: look, width: 22).draw(at: NSPoint(x: 6 + i * 120, y: 10), from: .zero, operation: .sourceOver, fraction: 1)
+            OutputIcon.image(for: look, width: 80).draw(at: NSPoint(x: 34 + i * 120, y: 10), from: .zero, operation: .sourceOver, fraction: 1)
+        }
+        NSGraphicsContext.restoreGraphicsState()
+        save(bitmap, "icons", folder)
+    }
+
+    private static func wait(_ seconds: TimeInterval) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
+
+    private static func save(_ bitmap: NSBitmapImageRep, _ name: String, _ folder: URL) {
+        try? bitmap.representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent(name + ".png"))
+    }
+}
+#endif
