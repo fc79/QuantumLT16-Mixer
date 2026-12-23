@@ -109,8 +109,11 @@ public final class FakeDaemon: @unchecked Sendable {
             guard case .change(let path, let value)? = Incoming(message) else { return }
             writes.append("\(path)=\(Float(value))")
             guard confirms else { return }
-            state[path] = value
-            broadcast(path, value)
+            // The real one takes up to 50 ms: later writes overtake the echo.
+            queue.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+                self?.state[path] = value
+                self?.broadcast(path, value)
+            }
         default:
             break
         }

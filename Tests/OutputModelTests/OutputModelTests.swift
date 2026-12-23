@@ -85,6 +85,15 @@ struct OutputModelTests {
         model.endDrag()
         #expect(await eventually { abs(model.decibels - FaderScale.decibels(at: 0.2)) < 0.01 })
         #expect(daemon.received.count <= 3)  // not 51
+        for i in 0...40 {  // a slow drag, about 60 moves a second
+            model.dragFader(to: 0.2 + Float(i) / 100)
+            #expect(abs(model.faderPosition - 0.2 - Float(i) / 100) < 0.001)
+            try? await Task.sleep(for: .milliseconds(16))
+        }
+        model.endDrag()
+        try? await Task.sleep(for: .milliseconds(400))
+        #expect(model.failure == nil && abs(model.faderPosition - 0.6) < 0.001)
+        #expect(abs(model.decibels - FaderScale.decibels(at: 0.6)) < 0.01)
         model.dragFader(to: 0.74)
         #expect(model.faderPosition == 0.735)  // catch at 0 dB
         model.stop()
@@ -100,6 +109,9 @@ struct OutputModelTests {
         #expect(Date().timeIntervalSince(start) > 0.8)
         let sent = daemon.received.compactMap { Float($0.split(separator: "=")[1]) }
         #expect(sent == sent.sorted() && sent.last == 0.735 && sent.count > 10)
+        // Late echoes leave neither a false alarm nor a fader out of place.
+        try? await Task.sleep(for: .milliseconds(400))
+        #expect(model.failure == nil && model.isAtUnity && model.faderPosition == 0.735)
         model.stop()
     }
 
