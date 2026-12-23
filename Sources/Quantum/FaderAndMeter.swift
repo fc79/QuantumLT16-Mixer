@@ -143,15 +143,12 @@ struct MeterColumn: View {
 
     private static func fraction(_ decibels: Double) -> Double { (decibels - Meter.floor) / -Meter.floor }
 
-    /// With the mixer off no silence is claimed: the Mac may be playing.
-    private var isStill: Bool { !model.isMixerOn && model.meter.peak == nil }
-
     var body: some View {
         let peak = model.meter.peak
         VStack(alignment: .leading, spacing: 0) {
             Text("Picco in uscita").font(.system(size: 14, weight: .semibold))
             BigNumber(
-                text: !model.isConnected || isStill ? "—" : peak.map(Format.decibels) ?? String(localized: "silenzio"),
+                text: !model.isConnected ? "—" : peak.map(Format.decibels) ?? String(localized: "silenzio"),
                 unit: model.isConnected && peak != nil ? "dB" : nil)
             HStack(alignment: .top, spacing: 6) {
                 bar(model.meter.left, name: "L")
@@ -169,7 +166,7 @@ struct MeterColumn: View {
                     .buttonStyle(PressStyle())
                     .help("Azzera l'avviso")
                 } else {
-                    Text(!model.isConnected ? "" : isStill ? "Fermo a mixer spento" : "Nessun clip").font(.callout).foregroundStyle(Color.soft)
+                    Text(model.isConnected ? "Nessun clip" : "").font(.callout).foregroundStyle(Color.soft)
                 }
             }
             .frame(height: 28)

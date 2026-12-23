@@ -175,6 +175,15 @@ struct OutputModelTests {
         model.stop()
     }
 
+    @Test func theMeterRunsWithTheMixerOff() async {
+        daemon.change("global/mixerMode", to: 0)
+        #expect(await eventually { model.isConnected })
+        model.setPanelVisible(true)
+        #expect(await eventually { model.meter.peak != nil })
+        model.setPanelVisible(false)
+        model.stop()
+    }
+
     @Test func forgetsTheValuesWhenDisconnected() async {
         #expect(await eventually { model.isConnected })
         model.toggleMono()

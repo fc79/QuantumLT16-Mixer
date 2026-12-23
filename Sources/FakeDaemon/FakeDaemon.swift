@@ -145,8 +145,9 @@ public final class FakeDaemon: @unchecked Sendable {
     /// Simulated music, after fader and mute.
     private func sendMeters() {
         let t = Date().timeIntervalSince(started)
-        let gain = state["main/ch1/mute"] == 1 || state["global/mixerMode"] == 0
-            ? 0 : pow(10, FaderScale.decibels(at: Float(state["main/ch1/volume"] ?? 0)) / 20)
+        // The card's meters keep running with the mixer off. That mute and
+        // fader do not count then is an assumption.
+        let gain = state["global/mixerMode"] == 0 ? 1 : state["main/ch1/mute"] == 1 ? 0 : pow(10, FaderScale.decibels(at: Float(state["main/ch1/volume"] ?? 0)) / 20)
         let beat = pow(10, (-22 + 14 * exp(-t.truncatingRemainder(dividingBy: 0.5) / 0.13)) / 20) * gain
         func raw(_ x: Double) -> Data { withUnsafeBytes(of: UInt16(min(65535, x * 65535)).littleEndian) { Data($0) } }
         let body = Data(count: 6) + Data([36, 0]) + Data(count: 68) + raw(beat) + raw(beat * 0.8)
