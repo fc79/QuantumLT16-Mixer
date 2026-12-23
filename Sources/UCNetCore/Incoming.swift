@@ -46,24 +46,15 @@ public enum Incoming: Equatable, Sendable {
     }
 }
 
-/// The daemon's periodic UDP broadcast: where the card can be reached.
-public struct Announcement: Equatable, Sendable {
+/// Where the card can be reached: a TCP port on this Mac, and the card's
+/// session address in the daemon. Both change when the daemon restarts.
+public struct Endpoint: Equatable, Sendable {
     public let port: UInt16
     public let device: UInt16
 
     public init(port: UInt16, device: UInt16) {
         self.port = port
         self.device = device
-    }
-
-    /// Nil unless it announces a Quantum LT 16.
-    public init?(packet: Data) {
-        guard packet.count >= 12, packet.starts(with: Message.magic),
-              packet.dropFirst(6).starts(with: Data("DA".utf8)),
-              packet.range(of: Data("Quantum LT 16/".utf8)) != nil else { return nil }
-        // In this message the "size" field carries the TCP port instead.
-        self.init(port: packet.u16LE(at: 4), device: packet.u16LE(at: 8))
-        guard port != 0 else { return nil }
     }
 }
 

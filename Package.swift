@@ -13,6 +13,11 @@ let package = Package(
     targets: [
         // The protocol: bytes in, values out. No I/O.
         .target(name: "UCNetCore"),
+        // Finds the daemon, stays connected, writes the four controls.
+        .target(name: "DaemonLink", dependencies: ["UCNetCore"]),
+        // A stand-in for ucdaemon, to test without the card.
+        .target(name: "FakeDaemon", dependencies: ["UCNetCore", "DaemonLink"]),
         .testTarget(name: "UCNetCoreTests", dependencies: ["UCNetCore"]),
+        .testTarget(name: "DaemonLinkTests", dependencies: ["DaemonLink", "FakeDaemon"]),
     ]
 )

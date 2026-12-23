@@ -11,11 +11,14 @@ import Foundation
 /// A complete message received from the daemon.
 public struct Message: Equatable, Sendable {
     public let code: String
+    /// Session addresses.
+    public let from: UInt16
+    public let to: UInt16
     public let payload: Data
 
     static let magic = Data([0x55, 0x43, 0x00, 0x01])
 
-    static func encode(code: String, from: UInt16, to: UInt16, payload: Data) -> Data {
+    package static func encode(code: String, from: UInt16, to: UInt16, payload: Data) -> Data {
         var data = magic
         data.appendLE(UInt16(6 + payload.count))
         data.append(contentsOf: code.utf8)
@@ -44,7 +47,7 @@ public struct MessageDecoder: Sendable {
             let body = Data(buffer[6..<(6 + size)])
             buffer = Data(buffer[(6 + size)...])
             guard size >= 6, let code = String(bytes: body[0..<2], encoding: .ascii) else { continue }
-            messages.append(Message(code: code, payload: Data(body[6...])))
+            messages.append(Message(code: code, from: body.u16LE(at: 2), to: body.u16LE(at: 4), payload: Data(body[6...])))
         }
         // The magic may be split across two reads.
         buffer = Data(buffer.suffix(Message.magic.count - 1))

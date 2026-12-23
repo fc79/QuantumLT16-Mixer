@@ -62,41 +62,28 @@ struct IncomingTests {
         let json = #"{"id":"Synchronize","children":{"global":{"values":{"mixerMode":1.0,"buildNumber":"v1"}},"main":{"children":{"ch1":{"values":{"mute":0.0,"volume":0.735}}}}}}"#
         let deflated = try (Data(json.utf8) as NSData).compressed(using: .zlib) as Data
         let payload = hex("00000000 789c") + deflated + hex("00000000")
-        #expect(Incoming(Message(code: "ZM", payload: payload))
+        #expect(Incoming(Message(code: "ZM", from: 0, to: 0, payload: payload))
             == .state(["global/mixerMode": 1, "main/ch1/mute": 0, "main/ch1/volume": 0.735]))
     }
 
     @Test func readsAChange() {
         let payload = Data("main/ch1/mute".utf8) + hex("000000 0000803f")
-        #expect(Incoming(Message(code: "PV", payload: payload)) == .change(path: "main/ch1/mute", value: 1))
+        #expect(Incoming(Message(code: "PV", from: 0, to: 0, payload: payload)) == .change(path: "main/ch1/mute", value: 1))
     }
 
     @Test(arguments: ["", "00", "6162", "616200", "6162000000 0000"])
     func ignoresBrokenChanges(payload: String) {
-        #expect(Incoming(Message(code: "PV", payload: hex(payload))) == nil)
+        #expect(Incoming(Message(code: "PV", from: 0, to: 0, payload: hex(payload))) == nil)
     }
 
     @Test func ignoresABrokenState() {
-        #expect(Incoming(Message(code: "ZM", payload: hex("00000000 789c 010203"))) == nil)
-        #expect(Incoming(Message(code: "ZM", payload: Data())) == nil)
+        #expect(Incoming(Message(code: "ZM", from: 0, to: 0, payload: hex("00000000 789c 010203"))) == nil)
+        #expect(Incoming(Message(code: "ZM", from: 0, to: 0, payload: Data())) == nil)
     }
 }
 
-@Suite("UDP packets")
+@Suite("Meter packets")
 struct PacketTests {
-    /// Start of a real announcement, with a made-up serial number.
-    let announcement = hex("55430001 bbc1 4441 6700 0000 02000080 a69be7cbb8b0f34e9a31c0f290509067")
-        + Data("Quantum LT 16/257\0AUD\0SERIAL\0\0".utf8)
-
-    @Test func readsTheAnnouncement() {
-        #expect(Announcement(packet: announcement) == Announcement(port: 49595, device: 0x67))
-    }
-
-    @Test func ignoresOtherDevices() {
-        #expect(Announcement(packet: announcement.prefix(32) + Data("Quantum HD 8/771\0".utf8)) == nil)
-        #expect(Announcement(packet: Data()) == nil)
-    }
-
     /// 36 values and the section table sent by the card.
     func meters(left: String, right: String) -> Data {
         hex("55430001 bbc1 4d53 6700 6a00 6c65766c 0000 2400") + Data(count: 68) + hex(left + right)
