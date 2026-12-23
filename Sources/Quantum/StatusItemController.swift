@@ -11,6 +11,7 @@ import SwiftUI
 @MainActor
 final class StatusItemController: NSObject, NSPopoverDelegate {
     private let model: OutputModel
+    private let login = LoginItem()
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let popover = NSPopover()
     private var monitors: [Any] = []
@@ -18,7 +19,7 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
     init(model: OutputModel) {
         self.model = model
         super.init()
-        let host = NSHostingController(rootView: PanelView(model: model))
+        let host = NSHostingController(rootView: PanelView(model: model, login: login))
         host.sizingOptions = .preferredContentSize
         popover.contentViewController = host
         popover.behavior = .applicationDefined
@@ -48,6 +49,7 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
     @objc private func toggle() {
         guard let button = statusItem.button else { return }
         guard !popover.isShown else { return popover.close() }
+        login.refresh()
         model.setPanelVisible(true)
         (NSApp as ForcedActivation).activate(ignoringOtherApps: true)
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
@@ -84,8 +86,53 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
                 print("closed:", !popover.isShown, "monitors removed:", monitors.isEmpty)
             }
             await checkFader()
+            if let view = popover.contentViewController?.view {
+                // As a screen reader does: only then SwiftUI builds the elements.
+                let setter = NSSelectorFromString("accessibilitySetValue:forAttribute:")
+                NSApp.perform(setter, with: NSNumber(true), with: "AXEnhancedUserInterface")
+                _ = view.accessibilityChildren()
+                try? await Task.sleep(for: .seconds(0.5))
+                printAccessibility(view)
+                if let slider = find("AXSlider", in: view) {
+                    for name in ["accessibilityPerformDecrement", "accessibilityPerformIncrement"] {
+                        slider.perform(NSSelectorFromString(name))
+                        try? await Task.sleep(for: .seconds(0.5))
+                        print("slider,", name, model.decibels)
+                    }
+                }
+                if let mute = find("AXCheckBox", in: view) {
+                    mute.perform(NSSelectorFromString("accessibilityPerformPress"))
+                    try? await Task.sleep(for: .seconds(0.5))
+                    print("first button pressed, muted:", model.isMuted)
+                }
+            }
             NSApp.terminate(nil)
         }
+    }
+
+    /// What VoiceOver finds in the panel. SwiftUI's elements answer the
+    /// messages of NSAccessibility without declaring the protocol.
+    private func printAccessibility(_ element: NSObject, depth: Int = 0) {
+        func read(_ name: String) -> Any? {
+            element.responds(to: NSSelectorFromString(name)) ? element.value(forKey: name) : nil
+        }
+        let texts = ["accessibilityRole", "accessibilityLabel", "accessibilityValue", "accessibilityValueDescription"].map { name in
+            read(name).map { "\($0)" } ?? ""
+        }
+        let isEnabled = (read("isAccessibilityEnabled") as? Bool) ?? true
+        print("AX", String(repeating: "  ", count: depth) + texts.joined(separator: " | "), isEnabled ? "" : "(disabled)")
+        guard depth < 12 else { return }
+        for case let child as NSObject in read("accessibilityChildren") as? [Any] ?? [] {
+            printAccessibility(child, depth: depth + 1)
+        }
+    }
+
+    private func find(_ role: String, in element: NSObject) -> NSObject? {
+        if (element.value(forKey: "accessibilityRole") as? String) == role { return element }
+        for case let child as NSObject in element.value(forKey: "accessibilityChildren") as? [Any] ?? [] {
+            if let found = find(role, in: child) { return found }
+        }
+        return nil
     }
 
     /// Real mouse events on the fader (fake card only).

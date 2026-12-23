@@ -8,6 +8,7 @@ import UCNetCore
 
 struct PanelView: View {
     let model: OutputModel
+    let login: LoginItem
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -31,16 +32,17 @@ struct PanelView: View {
             Divider()
             mixer
             Divider()
-            HStack {
-                Spacer()
-                Button("Esci") { NSApplication.shared.terminate(nil) }.keyboardShortcut("q")
-            }
+            footer
         }
         .padding(16)
         .frame(width: 340)
         .disabled(model.question != nil)
         // The controls keep their colors while another app is active.
         .environment(\.appearsActive, true)
+        // VoiceOver would not notice the message that appears above.
+        .onChange(of: model.failureText) { _, text in
+            if let text { AccessibilityNotification.Announcement(text).post() }
+        }
         .overlay { if let question = model.question { QuestionCard(question: question, answer: model.answer) } }
     }
 
@@ -58,6 +60,31 @@ struct PanelView: View {
                 MessageBox(title: "La scheda non ha confermato", text: failure) { model.retryLast() }
             }
         }
+    }
+
+    private var footer: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Toggle("Apri all'accesso", isOn: Binding(
+                    get: { login.state == .on || login.state == .needsApproval }, set: { _ in login.toggle() }))
+                    .toggleStyle(.checkbox)
+                    .disabled(login.state == .notInstalled)
+                Spacer()
+                Button("Esci") { NSApplication.shared.terminate(nil) }.keyboardShortcut("q")
+            }
+            if login.state == .notInstalled {
+                note("Per attivarlo sposta prima l'app nella cartella Applicazioni.")
+            } else if login.state == .needsApproval {
+                note("Manca il tuo permesso nelle Impostazioni di Sistema.")
+                Button("Apri Impostazioni") { login.openSettings() }
+            } else if login.hasFailed {
+                note("macOS non ha accettato la modifica. Riprova.")
+            }
+        }
+    }
+
+    private func note(_ text: LocalizedStringKey) -> some View {
+        Text(text).font(.callout).foregroundStyle(Color.soft).fixedSize(horizontal: false, vertical: true)
     }
 
     private var isCalm: Bool { model.look == .stereo || model.status == .searching }
@@ -139,7 +166,6 @@ private struct SwitchButton: View {
         }
         .buttonStyle(PressStyle())
         .disabled(!isEnabled)
-        .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(title))
         .accessibilityValue(Text(state))
         .accessibilityAddTraits(.isToggle)
@@ -175,6 +201,7 @@ private struct MessageBox: View {
 private struct QuestionCard: View {
     let question: OutputModel.Question
     let answer: (Bool) -> Void
+    @AccessibilityFocusState private var isCancelFocused: Bool
 
     var body: some View {
         ZStack {
@@ -188,6 +215,7 @@ private struct QuestionCard: View {
                 Button { answer(false) } label: { Text("Annulla").frame(maxWidth: .infinity) }
                     // Return gives the safe answer; Esc too (StatusItemController).
                     .keyboardShortcut(.defaultAction)
+                    .accessibilityFocused($isCancelFocused)
             }
             .controlSize(.large)
             .padding(16)
@@ -197,5 +225,6 @@ private struct QuestionCard: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
+        .onAppear { isCancelFocused = true }
     }
 }

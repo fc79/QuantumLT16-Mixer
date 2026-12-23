@@ -18,6 +18,7 @@ private struct BigNumber: View {
         }
         .lineLimit(1)
         .frame(height: 34)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -63,11 +64,11 @@ struct FaderColumn: View {
                 Scale(marks: Self.marks)
             }
             .padding(.vertical, 14)
-            Group {
+            ZStack {
                 if model.canControlOutput && !model.isAtUnity {
                     Button("Torna a 0 dB") { model.returnToUnity() }
-                } else {
-                    Text(model.canControlOutput ? "Al valore standard" : "").font(.callout).foregroundStyle(Color.soft)
+                } else if model.canControlOutput {
+                    Text("Al valore standard").font(.callout).foregroundStyle(Color.soft)
                 }
             }
             .frame(height: 28)
@@ -125,10 +126,14 @@ struct FaderColumn: View {
             }
             return .handled
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Fader principale")
-        .accessibilityValue(model.isConnected ? "\(Format.decibels(model.decibels)) dB" : String(localized: "sconosciuto"))
-        .accessibilityAdjustableAction { model.nudgeFader(by: $0 == .increment ? 1 : -1) }
+        // For VoiceOver it is a slider in dB, one step at a time.
+        .accessibilityRepresentation {
+            Slider(value: Binding(
+                get: { max(-96, model.decibels) },
+                set: { model.nudgeFader(by: $0 > model.decibels ? 1 : -1) }), in: -96...10, step: 1) { Text("Fader principale") }
+                .accessibilityValue(model.isConnected ? "\(Format.decibels(model.decibels)) dB" : String(localized: "sconosciuto"))
+                .disabled(!enabled)
+        }
         .accessibilityAction(named: "Torna a 0 dB") { model.returnToUnity() }
         .disabled(!enabled)
     }
@@ -156,7 +161,7 @@ struct MeterColumn: View {
                 Scale(marks: Self.marks).padding(.leading, 4)
             }
             .padding(.vertical, 14)
-            Group {
+            ZStack {
                 if model.isConnected && model.meter.hasClipped {
                     Button { model.clearClip() } label: {
                         Text("CLIP: azzera").fontWeight(.bold).foregroundStyle(.white)
@@ -165,8 +170,8 @@ struct MeterColumn: View {
                     }
                     .buttonStyle(PressStyle())
                     .help("Azzera l'avviso")
-                } else {
-                    Text(model.isConnected ? "Nessun clip" : "").font(.callout).foregroundStyle(Color.soft)
+                } else if model.isConnected {
+                    Text("Nessun clip").font(.callout).foregroundStyle(Color.soft)
                 }
             }
             .frame(height: 28)
@@ -196,6 +201,7 @@ struct MeterColumn: View {
         .overlay(alignment: .bottom) { Text(name).font(.callout).foregroundStyle(Color.soft).offset(y: 19) }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Picco \(name)")
+        .accessibilityAddTraits(.updatesFrequently)
         .accessibilityValue(channel.held > Meter.floor ? "\(Format.decibels(channel.held)) dB" : String(localized: "silenzio"))
     }
 }

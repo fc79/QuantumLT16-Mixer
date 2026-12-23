@@ -19,8 +19,8 @@ enum Snapshots {
         shot("normal", folder)
         shot("dark-muted", folder, dark: true) { $0.change(mute, to: 1) }
         shot("dark-fader-down", folder, dark: true) { $0.change(volume, to: 0.45); $0.change(mono, to: 1) }
-        shot("clip", folder) { $0.change(volume, to: 1) }
-        shot("mixer-off", folder) { $0.change(mixer, to: 0) }
+        shot("clip", folder, login: .needsApproval) { $0.change(volume, to: 1) }
+        shot("mixer-off", folder, login: .notInstalled) { $0.change(mixer, to: 0) }
         shot("question", folder, prepare: { $0.change(mute, to: 1) }, act: { $0.toggleMixer() })
         shot("not-confirmed", folder, prepare: { $0.setConfirms(false) }, act: { $0.toggleMono() })
         shot("no-card", folder, hasCard: false)
@@ -28,7 +28,7 @@ enum Snapshots {
     }
 
     private static func shot(
-        _ name: String, _ folder: URL, dark: Bool = false, hasCard: Bool = true,
+        _ name: String, _ folder: URL, dark: Bool = false, hasCard: Bool = true, login: LoginItem.State = .on,
         prepare: (FakeDaemon) -> Void = { _ in }, act: (OutputModel) -> Void = { _ in }
     ) {
         let daemon = FakeDaemon()
@@ -42,7 +42,7 @@ enum Snapshots {
         let model = OutputModel(settings: settings)
         model.start()
         model.setPanelVisible(true)
-        let host = NSHostingView(rootView: PanelView(model: model).background(Color(nsColor: .windowBackgroundColor)))
+        let host = NSHostingView(rootView: PanelView(model: model, login: LoginItem(showing: login)).background(Color(nsColor: .windowBackgroundColor)))
         let window = NSWindow(contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: false)
         window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         window.contentView = host
