@@ -1,0 +1,475 @@
+// The whole mixer, as confirmed by the card, and what can be done with it.
+// Nothing is written unless one of the commands is called.
+//
+// Channels linked in stereo: a Quantum HD 8 copies to both what is written to
+// one. Not checked on an LT 16, so commands go to both (the second changes
+// nothing if the first was copied). The pair is drawn from the left channel.
+
+import DaemonLink
+import Foundation
+import Observation
+import UCNetCore
+
+@MainActor
+@Observable
+public final class MixerChannel: Identifiable {
+    public let id: Channel
+    /// Confirmed values.
+    fileprivate(set) var numbers: [Field: Double] = [:]
+    fileprivate var texts: [Field: String] = [:]
+    /// Where faders and sliders are being moved, until the card confirms.
+    fileprivate var targets: [Field: Float] = [:]
+    /// The name printed on the card, "In 1".
+    public fileprivate(set) var label = ""
+    /// Not available at the current sample rate.
+    public fileprivate(set) var isDisabled = false
+    public fileprivate(set) var meter = Meter()
+    @ObservationIgnored fileprivate var movingMeter = Meter()
+
+    fileprivate init(_ id: Channel) { self.id = id }
+
+    public var name: String {
+        let name = texts[.name] ?? ""
+        return name.isEmpty ? label : name.singleSpaced
+    }
+    public var icon: String { texts[.icon] ?? "" }
+    /// 0xAABBGGRR; nil when none is chosen.
+    public var color: UInt32? {
+        guard let value = numbers[.color], let color = UInt32(exactly: value), color >> 24 != 0 else { return nil }
+        return color
+    }
+
+    public func isOn(_ field: Field) -> Bool { (numbers[field] ?? 0) >= 0.5 }
+    /// Confirmed, 0...1.
+    public func value(_ field: Field) -> Float { Float(numbers[field] ?? 0) }
+    /// Where to draw it, 0...1.
+    public func position(_ field: Field) -> Float { targets[field] ?? value(field) }
+    public func decibels(_ field: Field) -> Double { FaderScale.decibels(at: value(field)) }
+
+    fileprivate func forget() {
+        numbers = [:]
+        texts = [:]
+        targets = [:]
+        label = ""
+        isDisabled = false
+    }
+}
+
+/// One strip of the window: an input, or two linked in stereo.
+public struct InputStrip: Identifiable, Equatable, Sendable {
+    /// 1...26, odd when linked.
+    public let number: Int
+    public let isLinked: Bool
+    public var id: Int { number }
+    public var channel: Channel { .line(number) }
+    public var partner: Channel? { isLinked ? .line(number + 1) : nil }
+}
+
+@MainActor
+@Observable
+public final class MixerModel {
+    public enum Viewer: Sendable { case panel, window }
+
+    public private(set) var status = LinkStatus.searching
+    public private(set) var isMixerOn = false
+    /// The control whose last change the card did not confirm.
+    public private(set) var failure: Control?
+    /// What the input faders set: the main mix, or the sends to an output.
+    public var faderMix = Channel.main
+    public private(set) var copiedMix: (from: Channel, levels: [Int: Float])?
+    /// The levels before the last paste.
+    private var beforePaste: [Control: Float]?
+    /// For the panel, which has its own way of drawing it.
+    private(set) var panelMeter = Meter()
+    @ObservationIgnored public var meterStyle = Meter.Style()
+
+    private let channels: [Channel: MixerChannel]
+
+    @ObservationIgnored private var link: DaemonLink!
+    @ObservationIgnored private var lastTry: (control: Control, value: DaemonLink.Value)?
+    @ObservationIgnored private var dragging: Set<Control> = []
+    @ObservationIgnored private var ramps: [Control: Task<Void, Never>] = [:]
+    @ObservationIgnored private var senders: [Control: Task<Void, Never>] = [:]
+    @ObservationIgnored private var viewers: Set<Viewer> = []
+    @ObservationIgnored private var meterTimer: Timer?
+    @ObservationIgnored var changed: (_ path: String?) -> Void = { _ in }
+
+    static let frame = 1.0 / 30
+    static let rampSeconds = 1.0
+    /// How far a confirmed value can be from the one sent.
+    private static let tolerance = 0.006
+
+    init(settings: LinkSettings, found: @escaping @Sendable (Endpoint) -> Void) {
+        channels = Dictionary(uniqueKeysWithValues: Channel.all.map { ($0, MixerChannel($0)) })
+        link = DaemonLink(settings: settings) { [weak self] event in
+            if case .found(let endpoint) = event { found(endpoint) }
+            // The main queue keeps the order of the events.
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.handle(event) } }
+        }
+    }
+
+    func start() { link.start() }
+    func stop() { stopMoving(); link.stop() }
+    public func reconnect() { link.retry() }
+
+    // MARK: State
+
+    public var isConnected: Bool { status == .connected }
+    /// With the mixer off the card keeps the values but applies none of them.
+    public var canControl: Bool { isConnected && isMixerOn }
+
+    public subscript(_ channel: Channel) -> MixerChannel { channels[channel]! }
+
+    public var inputStrips: [InputStrip] {
+        var strips: [InputStrip] = []
+        for left in stride(from: 1, to: Channel.lineCount, by: 2) {
+            if self[.line(left)].isOn(.link) {
+                strips.append(InputStrip(number: left, isLinked: true))
+            } else {
+                strips += [InputStrip(number: left, isLinked: false), InputStrip(number: left + 1, isLinked: false)]
+            }
+        }
+        return strips
+    }
+
+    /// The strips in solo: in the main mix all the others are silent.
+    public var soloStrips: [InputStrip] { inputStrips.filter { self[$0.channel].isOn(.solo) } }
+
+    /// The parameter of an input that sets its level in a mix.
+    public static func levelField(in mix: Channel) -> Field {
+        if case .output(let n) = mix { return Field.sends[n - 1] }
+        return .volume
+    }
+
+    /// The parameter moved by the input faders.
+    public var faderField: Field { Self.levelField(in: faderMix) }
+
+    private func handle(_ event: LinkEvent) {
+        switch event {
+        case .status(let new):
+            status = new
+            if new != .connected {
+                stopMoving()
+                channels.values.forEach { $0.forget() }
+                isMixerOn = false
+                failure = nil
+                beforePaste = nil
+            }
+            changed(nil)
+        case .state(let numbers, let texts):
+            for (path, value) in numbers { store(value, at: path) }
+            for (path, text) in texts { store(text, at: path) }
+        case .change(let path, let value):
+            store(value, at: path)
+            if let control = Control(rawValue: path) {
+                settle(control, value)
+                if control == failure { failure = nil }
+                if control == .mixer, value < 0.5 { stopMoving() }
+            }
+            changed(path)
+        case .text(let path, let text):
+            store(text, at: path)
+            if path == failure?.rawValue { failure = nil }
+        case .notConfirmed(let control):
+            stop(control)
+            if isConnected { failure = control }
+        case .found:
+            break
+        }
+    }
+
+    private static let byPath = Dictionary(uniqueKeysWithValues: Channel.all.map { ($0.path, $0) })
+
+    private static func split(_ path: String) -> (channel: Channel, key: String)? {
+        guard let slash = path.lastIndex(of: "/"), let channel = byPath[String(path[..<slash])] else { return nil }
+        return (channel, String(path[path.index(after: slash)...]))
+    }
+
+    private func store(_ value: Double, at path: String) {
+        if path == Control.mixer.rawValue { isMixerOn = value >= 0.5 }
+        guard let (id, key) = Self.split(path) else { return }
+        let channel = self[id]
+        if let field = Field(rawValue: key) {
+            if channel.numbers[field] != value { channel.numbers[field] = value }
+        } else if key == "disabled" {
+            channel.isDisabled = value >= 0.5
+        } else if key == "clip", value >= 0.5 {
+            channel.movingMeter.markClip()
+        }
+    }
+
+    private func store(_ text: String, at path: String) {
+        guard let (id, key) = Self.split(path) else { return }
+        if let field = Field(rawValue: key) { self[id].texts[field] = text }
+        if key == "chnum" { self[id].label = text.singleSpaced }
+    }
+
+    // MARK: Commands
+
+    public func toggle(_ channel: Channel, _ field: Field) {
+        guard canControl, let control = Control(channel, field) else { return }
+        send(control, .number(self[channel].isOn(field) ? 0 : 1))
+    }
+
+    func setMixer(on: Bool) {
+        guard isConnected else { return }
+        send(.mixer, .number(on ? 1 : 0))
+    }
+
+    /// An empty name goes back to the one printed on the card.
+    public func rename(_ channel: Channel, to name: String) {
+        guard isConnected, let control = Control(channel, .name) else { return }
+        let clean = name.components(separatedBy: .controlCharacters).joined().trimmingCharacters(in: .whitespaces)
+        let text = clean.isEmpty ? self[channel].label : String(clean.prefix(Outgoing.longestText))
+        if text != self[channel].name { send(control, .text(text)) }
+    }
+
+    public func setIcon(_ channel: Channel, to icon: String) {
+        guard isConnected, icon != self[channel].icon, let control = Control(channel, .icon) else { return }
+        send(control, .text(icon))
+    }
+
+    /// 0xAABBGGRR; nil for none.
+    public func setColor(_ channel: Channel, to color: UInt32?) {
+        guard isConnected, color != self[channel].color, let control = Control(channel, .color) else { return }
+        send(control, .color(color ?? 0))
+    }
+
+    /// Links or splits an input and its neighbour. The right channel first takes
+    /// the levels of the left one: what is drawn is then true for both.
+    public func toggleLink(_ number: Int) {
+        let left = Channel.line((number - 1) / 2 * 2 + 1), right = Channel.line((number - 1) / 2 * 2 + 2)
+        guard canControl, let control = Control(left, .link) else { return }
+        let isLinked = self[left].isOn(.link)
+        if !isLinked {
+            for field in [.volume] + Field.sends where self[left].value(field) != self[right].value(field) {
+                if let control = Control(right, field) { send(control, .number(self[left].value(field))) }
+            }
+        }
+        send(control, .number(isLinked ? 0 : 1))
+    }
+
+    public func clearSolo() {
+        guard canControl else { return }
+        for strip in soloStrips { toggle(strip.channel, .solo) }
+    }
+
+    public func retryLast() {
+        guard let lastTry, isConnected else { return }
+        send(lastTry.control, lastTry.value)
+    }
+
+    func send(_ control: Control, _ value: DaemonLink.Value) {
+        failure = nil
+        beforePaste = nil
+        lastTry = (control, value)
+        link.set(control, to: value)
+        guard let field = control.field, case .line(let n)? = control.channel, self[.line(n)].isOn(.link) else { return }
+        let left = (n - 1) / 2 * 2 + 1
+        // The link is one for both; names and positions are of each channel.
+        if ![.link, .name, .pan].contains(field), let other = Control(.line(n == left ? left + 1 : left), field) {
+            link.set(other, to: value)
+        }
+        // The width is also in the positions, as Universal Control writes it.
+        if field == .width, case .number(let width) = value {
+            if let pan = Control(.line(left), .pan) { link.set(pan, to: 0.5 - width / 2) }
+            if let pan = Control(.line(left + 1), .pan) { link.set(pan, to: 0.5 + width / 2) }
+        }
+    }
+
+    // MARK: Copying a mix
+
+    /// The levels of all the inputs in a mix.
+    public func copyMix(_ mix: Channel) {
+        guard isConnected else { return }
+        let field = Self.levelField(in: mix)
+        copiedMix = (mix, Dictionary(uniqueKeysWithValues: (1...Channel.lineCount).map { ($0, self[.line($0)].value(field)) }))
+    }
+
+    public func pasteMix(into mix: Channel) {
+        guard canControl, let copiedMix else { return }
+        let field = Self.levelField(in: mix)
+        var before: [Control: Float] = [:]
+        for strip in inputStrips {
+            guard let control = Control(strip.channel, field), let level = copiedMix.levels[strip.number] else { continue }
+            let current = self[strip.channel].value(field)
+            guard abs(current - level) > 0.0005 else { continue }
+            before[control] = current
+            glide(control, to: level, every: 0.1)
+        }
+        beforePaste = before.isEmpty ? nil : before
+    }
+
+    public var canUndoPaste: Bool { canControl && beforePaste != nil }
+
+    public func undoPaste() {
+        guard canControl, let levels = beforePaste else { return }
+        for (control, level) in levels { glide(control, to: level, every: 0.1) }
+        beforePaste = nil
+    }
+
+    // MARK: Faders and sliders
+
+    /// While dragging: at most one message every 1/30 s for each control,
+    /// always the latest.
+    public func drag(_ channel: Channel, _ field: Field, to position: Float) {
+        guard canControl, let control = Control(channel, field), position.isFinite else { return }
+        ramps.removeValue(forKey: control)?.cancel()
+        dragging.insert(control)
+        // A small catch at the standard value.
+        let position = min(1, max(0, position))
+        let standard: Float = field == .pan ? 0.5 : FaderScale.unity
+        let catches = field != .width && abs(position - standard) < 0.012
+        let target = catches ? standard : position
+        self[channel].targets[field] = target
+        guard senders[control] == nil else { return }
+        send(control, .number(target))
+        senders[control] = Task { [weak self] in
+            var sent = target
+            while true {
+                try? await Task.sleep(for: .seconds(Self.frame))
+                guard !Task.isCancelled, let self else { return }
+                guard let next = self[channel].targets[field], next != sent else { break }
+                self.send(control, .number(next))
+                sent = next
+            }
+            self?.senders[control] = nil
+        }
+    }
+
+    public func endDrag(_ channel: Channel, _ field: Field) {
+        guard let control = Control(channel, field) else { return }
+        dragging.remove(control)
+        settle(control, Double(self[channel].value(field)))
+    }
+
+    /// Steps of the keyboard and of VoiceOver: dB for levels, percent otherwise.
+    public func nudge(_ channel: Channel, _ field: Field, by step: Double) {
+        guard canControl else { return }
+        let position = self[channel].position(field)
+        if field.isLevel {
+            // The curve reaches silence just below -59 dB: in and out of it in one step.
+            let halves = ((max(-59.5, FaderScale.decibels(at: position)) + step) * 2).rounded() / 2
+            drag(channel, field, to: halves < -59 ? 0 : FaderScale.position(of: halves))
+        } else {
+            drag(channel, field, to: Float(((Double(position) * 100 + step).rounded()) / 100))
+        }
+        endDrag(channel, field)
+    }
+
+    /// The standard value: 0 dB for faders, off for sends, center, full width.
+    public static func standard(_ field: Field) -> Float {
+        switch field {
+        case .volume: FaderScale.unity
+        case .pan: 0.5
+        case .width: 1
+        default: 0
+        }
+    }
+
+    public func reset(_ channel: Channel, _ field: Field) { set(channel, field, to: Self.standard(field)) }
+
+    /// Goes to a value, 0...1. A level going up takes a second: no sudden jump
+    /// in the speakers.
+    public func set(_ channel: Channel, _ field: Field, to value: Float) {
+        guard canControl, value.isFinite, let control = Control(channel, field),
+              abs(self[channel].position(field) - value) > 0.0005 else { return }
+        glide(control, to: min(1, max(0, value)), every: Self.frame)
+    }
+
+    private func glide(_ control: Control, to end: Float, every pace: TimeInterval) {
+        guard let id = control.channel, let field = control.field else { return }
+        stop(control)
+        let channel = self[id]
+        let start = channel.value(field)
+        channel.targets[field] = end
+        guard field.isLevel, start < end else { return send(control, .number(end)) }
+        let from = FaderScale.decibels(at: start), to = FaderScale.decibels(at: end)
+        // From silence, the part below -60 dB would only be a wait.
+        let floor = max(from, min(-60, to))
+        ramps[control] = Task { [weak self] in
+            let begin = ContinuousClock.now
+            while true {
+                guard let self, !Task.isCancelled else { return }
+                let part = (ContinuousClock.now - begin) / .seconds(Self.rampSeconds)
+                let next = part < 1 ? FaderScale.position(of: floor + (to - floor) * part) : end
+                channel.targets[field] = next
+                if part >= 1 { self.ramps[control] = nil }
+                let undo = self.beforePaste  // a glide is not a new command
+                self.send(control, .number(next))
+                self.beforePaste = undo
+                if part >= 1 { return }
+                try? await Task.sleep(for: .seconds(pace))
+            }
+        }
+    }
+
+    /// Stops a glide where it is.
+    public func hold(_ channel: Channel, _ field: Field) {
+        guard let control = Control(channel, field), ramps[control] != nil else { return }
+        stop(control)
+    }
+
+    /// The control has arrived: from now on it follows the card.
+    private func settle(_ control: Control, _ value: Double) {
+        guard let id = control.channel, let field = control.field, !dragging.contains(control), ramps[control] == nil,
+              let target = self[id].targets[field], abs(Double(target) - value) < Self.tolerance else { return }
+        self[id].targets[field] = nil
+    }
+
+    private func stop(_ control: Control) {
+        ramps.removeValue(forKey: control)?.cancel()
+        senders.removeValue(forKey: control)?.cancel()
+        dragging.remove(control)
+        if let id = control.channel, let field = control.field, self[id].targets[field] != nil { self[id].targets[field] = nil }
+    }
+
+    private func stopMoving() {
+        for control in Control.all { stop(control) }
+    }
+
+    // MARK: Meters
+
+    /// The meters run only while somebody can see them.
+    public func setVisible(_ visible: Bool, for viewer: Viewer) {
+        if visible { viewers.insert(viewer) } else { viewers.remove(viewer) }
+        link.setMetersEnabled(!viewers.isEmpty)
+        guard viewers.isEmpty == (meterTimer != nil) else { return }
+        meterTimer?.invalidate()
+        meterTimer = nil
+        guard !viewers.isEmpty else { return }
+        let timer = Timer(timeInterval: Self.frame, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.updateMeters() }
+        }
+        RunLoop.main.add(timer, forMode: .common)  // also while dragging
+        meterTimer = timer
+    }
+
+    private func updateMeters() {
+        let peaks = link.takePeaks()
+        let now = ProcessInfo.processInfo.systemUptime
+        if viewers.contains(.panel) { panelMeter.update(peaks?.main, at: now) }
+        guard viewers.contains(.window) else { return }
+        for channel in channels.values {
+            let new: StereoPeaks? = switch channel.id {
+            case .line(let n): peaks.map { StereoPeaks(left: $0.line(n), right: 0) }
+            case .output(let n): peaks?.output(n)
+            case .main: peaks?.main
+            }
+            channel.movingMeter.update(new, at: now, style: meterStyle)
+            if !channel.movingMeter.looksLike(channel.meter) { channel.meter = channel.movingMeter }
+        }
+    }
+
+    public func clearClip(_ channel: Channel) {
+        self[channel].movingMeter.clearClip()
+        self[channel].meter.clearClip()
+    }
+
+    func clearPanelClip() { panelMeter.clearClip() }
+}
+
+private extension String {
+    /// The card pads its names: "In  1".
+    var singleSpaced: String { split(separator: " ").joined(separator: " ") }
+}

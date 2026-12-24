@@ -195,7 +195,7 @@ struct OutputModelTests {
 struct MeterTests {
     @Test func risesAtOnceAndFallsSlowly() {
         var meter = Meter()
-        meter.update(MainPeaks(left: 0.5, right: 0), at: 10)
+        meter.update(StereoPeaks(left: 0.5, right: 0), at: 10)
         #expect(abs(meter.left.level + 6.02) < 0.01 && meter.right.level == -60)
         meter.update(nil, at: 10.5)
         #expect(abs(meter.left.level + 26.02) < 0.01)
@@ -207,9 +207,9 @@ struct MeterTests {
 
     @Test func clipStaysUntilCleared() {
         var meter = Meter()
-        meter.update(MainPeaks(left: 0.99, right: 0.99), at: 0)
+        meter.update(StereoPeaks(left: 0.99, right: 0.99), at: 0)
         #expect(!meter.hasClipped)
-        meter.update(MainPeaks(left: 0, right: 1), at: 1)
+        meter.update(StereoPeaks(left: 0, right: 1), at: 1)
         meter.update(nil, at: 100)
         #expect(meter.hasClipped)
         meter.clearClip()

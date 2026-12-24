@@ -1,6 +1,10 @@
 // Imitates the part of ucdaemon the app uses, on loopback only: state,
 // echo of the changes, meters. For tests and for trying the app
 // without the card (see `QUANTUM_FAKE` in the app).
+//
+// The first state is that of a real LT 16. How linked channels follow each
+// other, and the silence after a value that changes nothing, are what others
+// saw on a Quantum HD 8 (tormix, quantum-hd8): not checked on an LT 16.
 
 import DaemonLink
 import Foundation
@@ -11,7 +15,7 @@ public final class FakeDaemon: @unchecked Sendable {
 
     /// Used on `queue` only.
     private final class Client: @unchecked Sendable {
-        var channel: Channel?
+        var channel: SocketChannel?
         var decoder = MessageDecoder()
         var subscribed = false
         var meterPort: UInt16?
@@ -24,17 +28,52 @@ public final class FakeDaemon: @unchecked Sendable {
     private var clients: [Client] = []
     private var timers: [DispatchSourceTimer] = []
     private var state: [String: Double]
+    private var texts: [String: String]
     private var writes: [String] = []
     private var confirms = true
     private var isListed = true
     private var started = Date()
 
     public init() {
-        state = ["global/mixerMode": 1, "main/ch1/mute": 0, "main/ch1/mono": 0, "main/ch1/volume": 0.735]
-        for i in 1...26 {
-            state["line/ch\(i)/mute"] = 0
-            state["line/ch\(i)/volume"] = 0.735
+        (state, texts) = Self.lt16()
+    }
+
+    /// An LT 16 as read on 24 December 2026.
+    private static func lt16() -> ([String: Double], [String: String]) {
+        var state: [String: Double] = ["global/mixerMode": 1, "global/msdEnabled": 1]
+        var texts = ["global/buildNumber": "v1.01"]
+        func add(_ channel: Channel, _ label: String, _ values: [String: Double]) {
+            for (key, value) in values.merging(["mute": 0, "volume": 0.735, "color": 0, "clip": 0, "disabled": 0], uniquingKeysWith: { a, _ in a }) {
+                state["\(channel.path)/\(key)"] = value
+            }
+            texts["\(channel.path)/chnum"] = label
+            texts["\(channel.path)/username"] = label
+            texts["\(channel.path)/icon_id"] = ""
         }
+        let colors: [Double] = [0xFFF01F11, 0xFF1CF0D7, 0xFF1CF0D7, 0xFF1CF0D7, 0xFF2AFC38, 0xFF29C731, 0xFF3E914C, 0xFF306836]
+        for n in 1...26 {
+            let isLinked = n > 8, isLeft = n % 2 == 1
+            var values: [String: Double] = [
+                "solo": 0, "pan": isLinked ? (isLeft ? 0 : 1) : 0.5, "stereopan": isLinked ? 1 : 0, "link": isLinked ? 1 : 0,
+                // Not always the left one.
+                "linkmaster": isLinked && isLeft == (n > 16) ? 1 : 0,
+                "aux1": 0, "aux2": 0, "aux3": 0, "aux4": 0,
+            ]
+            if n <= 16 { values["color"] = colors[(n - 1) / 2] }
+            if n > 18 { values["volume"] = 0 }
+            switch n {
+            case 17, 18: values["aux4"] = 0.5135
+            case 19...26: values["aux\((n - 17) / 2)"] = 0.735
+            default: break
+            }
+            add(.line(n), n <= 16 ? "In  \(n)" : n <= 24 ? "USB  \(n - 16)" : isLeft ? "Virtual L" : "Virtual R", values)
+        }
+        for (n, label) in ["Out  3/4", "Out  5/6", "Out  7/8", "Loopback  1"].enumerated() { add(.output(n + 1), label, ["mono": 0]) }
+        add(.main, "Main L/R", ["mono": 0])
+        for (n, icon) in ["guitars/electric", "guitars/bass", "vocals/microphone", "keyboards/synth"].enumerated() {
+            texts["line/ch\(n + 1)/icon_id"] = icon
+        }
+        return (state, texts)
     }
 
     public func start() {
@@ -80,13 +119,16 @@ public final class FakeDaemon: @unchecked Sendable {
     public func change(_ path: String, to value: Double) {
         queue.sync {
             state[path] = value
-            broadcast(path, value)
+            broadcast(path)
         }
     }
 
+    public func value(_ path: String) -> Double? { queue.sync { state[path] } }
+    public func text(_ path: String) -> String? { queue.sync { texts[path] } }
+
     private func add(_ socket: Socket) {
         let client = Client()
-        client.channel = Channel(socket, on: queue) { [weak self, weak client] read in
+        client.channel = SocketChannel(socket, on: queue) { [weak self, weak client] read in
             guard let self, let client else { return }
             switch read {
             case .data(let data): client.decoder.feed(data).forEach { self.handle($0, from: client) }
@@ -105,24 +147,70 @@ public final class FakeDaemon: @unchecked Sendable {
         case "JM" where message.payload.range(of: Data("\"Subscribe\"".utf8)) != nil:
             client.subscribed = true
             send("ZM", stateMessage(), to: client)
-        case "PV":
-            guard case .change(let path, let value)? = Incoming(message) else { return }
-            writes.append("\(path)=\(Float(value))")
+        case "PV", "PC", "PS":
+            guard let change = Incoming(message) else { return }
+            switch change {
+            case .change(let path, let value): writes.append("\(path)=" + (message.code == "PC" ? "\(UInt32(value))" : "\(Float(value))"))
+            case .text(let path, let value): writes.append("\(path)=\(value)")
+            case .state: return
+            }
             guard confirms else { return }
             // The real one takes up to 50 ms: later writes overtake the echo.
-            queue.asyncAfter(deadline: .now() + 0.05) { [weak self] in
-                self?.state[path] = value
-                self?.broadcast(path, value)
-            }
+            queue.asyncAfter(deadline: .now() + 0.05) { [weak self] in self?.apply(change) }
         default:
             break
         }
     }
 
-    private func broadcast(_ path: String, _ value: Double) {
-        let bits = Float(value).bitPattern
-        let payload = Data(path.utf8) + Data([0, 0, 0]) + withUnsafeBytes(of: bits.littleEndian) { Data($0) }
-        for client in clients where client.subscribed { send("PV", payload, to: client) }
+    private func apply(_ change: Incoming) {
+        switch change {
+        case .change(let path, let value):
+            for (path, value) in consequences(path, value) where state[path] != value {
+                state[path] = value
+                broadcast(path)
+            }
+        case .text(let path, let value):
+            for path in path.hasSuffix("/icon_id") ? [path, partner(of: path)].compactMap({ $0 }) : [path] where texts[path] != value {
+                texts[path] = value
+                broadcast(path)
+            }
+        case .state:
+            break
+        }
+    }
+
+    /// The same parameter of the other channel of a linked pair.
+    private func partner(of path: String) -> String? {
+        let parts = path.split(separator: "/").map(String.init)
+        guard parts.count == 3, parts[0] == "line", let n = Int(parts[1].dropFirst(2)), state["line/ch\(n)/link"] == 1 else { return nil }
+        return "line/ch\(n % 2 == 1 ? n + 1 : n - 1)/\(parts[2])"
+    }
+
+    private func consequences(_ path: String, _ value: Double) -> [(String, Double)] {
+        let parts = path.split(separator: "/").map(String.init)
+        guard parts.first == "line", let n = Int(parts[1].dropFirst(2)) else { return [(path, value)] }
+        let left = "line/ch\(n - (n + 1) % 2)/", right = "line/ch\(n + n % 2)/"
+        if parts[2] == "link" {
+            guard value == 1 else { return [(left + "link", 0), (right + "link", 0), (left + "linkmaster", 0), (right + "linkmaster", 0)] }
+            let mute = state["line/ch\(n)/mute"] ?? 0
+            return [(left + "link", 1), (right + "link", 1), ("line/ch\(n)/linkmaster", 1), (left + "pan", 0), (right + "pan", 1),
+                    (left + "stereopan", 1), (right + "stereopan", 1), (left + "mute", mute), (right + "mute", mute)]
+        }
+        let isShared = parts[2] != "pan"
+        return [(path, value)] + (isShared ? partner(of: path).map { [($0, value)] } ?? [] : [])
+    }
+
+    private func broadcast(_ path: String) {
+        let code: String, bytes: Data
+        if let text = texts[path] {
+            (code, bytes) = ("PS", Data(text.utf8) + [0])
+        } else if path.hasSuffix("/color") {
+            (code, bytes) = ("PC", withUnsafeBytes(of: UInt32(state[path] ?? 0).littleEndian) { Data($0) })
+        } else {
+            (code, bytes) = ("PV", withUnsafeBytes(of: Float(state[path] ?? 0).bitPattern.littleEndian) { Data($0) })
+        }
+        let payload = Data(path.utf8) + Data([0, 0, 0]) + bytes
+        for client in clients where client.subscribed { send(code, payload, to: client) }
     }
 
     private func send(_ code: String, _ payload: Data, to client: Client) {
@@ -130,9 +218,9 @@ public final class FakeDaemon: @unchecked Sendable {
     }
 
     private func stateMessage() -> Data {
-        var children: [String: [String: [String: Double]]] = [:]  // group -> channel -> key
-        var global: [String: Double] = [:]
-        for (path, value) in state {
+        var children: [String: [String: [String: Any]]] = [:]  // group -> channel -> key
+        var global: [String: Any] = [:]
+        for (path, value) in state.mapValues({ $0 as Any }).merging(texts, uniquingKeysWith: { a, _ in a }) {
             let parts = path.split(separator: "/").map(String.init)
             if parts.count == 2 { global[parts[1]] = value } else { children[parts[0], default: [:]][parts[1], default: [:]][parts[2]] = value }
         }
@@ -142,16 +230,38 @@ public final class FakeDaemon: @unchecked Sendable {
         return Data([0, 0, 0, 0, 0x78, 0x9C]) + (try! (json as NSData).compressed(using: .zlib) as Data)
     }
 
-    /// Simulated music, after fader and mute.
+    /// Simulated: music from the Mac (USB 1/2), a voice and a guitar.
     private func sendMeters() {
         let t = Date().timeIntervalSince(started)
+        func value(_ path: String) -> Double { state[path] ?? 0 }
+        func gain(_ path: String) -> Double { pow(10, FaderScale.decibels(at: Float(value(path))) / 20) }
+        func beat(_ loud: Double, every period: Double) -> Double {
+            pow(10, (loud - 14 + 14 * exp(-t.truncatingRemainder(dividingBy: period) / 0.13)) / 20)
+        }
+        var lines = [Double](repeating: 0, count: 26)
+        lines[0] = beat(-14, every: 0.75)
+        lines[2] = beat(-20, every: 1.3)
+        lines[16] = beat(-8, every: 0.5)
+        lines[17] = lines[16] * 0.8
         // The card's meters keep running with the mixer off. That mute and
         // fader do not count then is an assumption.
-        let gain = state["global/mixerMode"] == 0 ? 1 : state["main/ch1/mute"] == 1 ? 0 : pow(10, FaderScale.decibels(at: Float(state["main/ch1/volume"] ?? 0)) / 20)
-        let beat = pow(10, (-22 + 14 * exp(-t.truncatingRemainder(dividingBy: 0.5) / 0.13)) / 20) * gain
-        func raw(_ x: Double) -> Data { withUnsafeBytes(of: UInt16(min(65535, x * 65535)).littleEndian) { Data($0) } }
-        let body = Data(count: 6) + Data([36, 0]) + Data(count: 68) + raw(beat) + raw(beat * 0.8)
-            + Data([3, 0, 0, 0, 0, 26, 0, 4, 0, 26, 0, 8, 0, 7, 0, 34, 0, 2, 0])
+        let isOn = value("global/mixerMode") != 0
+        let hasSolo = (1...26).contains { value("line/ch\($0)/solo") == 1 }
+        func mix(_ level: String, output: String, solo: Bool) -> [Double] {
+            guard isOn else { return [lines[16], lines[17]] }
+            var sum = [0.0, 0.0]
+            for n in 1...26 where lines[n - 1] > 0 && value("line/ch\(n)/mute") == 0 && !(solo && hasSolo && value("line/ch\(n)/solo") == 0) {
+                let pan = value("line/ch\(n)/pan"), level = lines[n - 1] * gain("line/ch\(n)/\(level)")
+                sum[0] += level * min(1, 2 - 2 * pan) * 0.9
+                sum[1] += level * min(1, 2 * pan) * 0.9
+            }
+            let isMuted = value("\(output)/mute") == 1
+            return sum.map { isMuted ? 0 : $0 * gain("\(output)/volume") }
+        }
+        let values = lines + (1...4).flatMap { mix("aux\($0)", output: "aux/ch\($0)", solo: false) } + mix("volume", output: "main/ch1", solo: true)
+        let body = Data(count: 6) + Data([36, 0]) + values.reduce(into: Data()) { data, x in
+            withUnsafeBytes(of: UInt16(min(65535, x * 65535)).littleEndian) { data.append(contentsOf: $0) }
+        } + Data([3, 0, 0, 0, 0, 26, 0, 4, 0, 26, 0, 8, 0, 7, 0, 34, 0, 2, 0])
         let packet = Message.encode(code: "MS", from: Self.device, to: 0x6A, payload: body)
         for client in clients { if let port = client.meterPort { output.send(packet, toLocalPort: port) } }
     }

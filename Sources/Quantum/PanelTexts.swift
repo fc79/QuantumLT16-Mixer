@@ -40,12 +40,12 @@ extension OutputModel {
     }
 
     var failureText: String? {
-        switch failure {
-        case nil: nil
+        guard let failure else { return nil }
+        return switch failure {
         case .mute: isMuted ? String(localized: "Il muto è rimasto acceso.") : String(localized: "Il muto è rimasto spento.")
         case .mono: isMono ? String(localized: "Il mono è rimasto acceso.") : String(localized: "Il mono è rimasto spento.")
         case .mixer: isMixerOn ? String(localized: "Il mixer è rimasto acceso.") : String(localized: "Il mixer è rimasto spento.")
-        case .volume: String(localized: "Il fader non è arrivato dove volevi.")
+        default: String(localized: "Il fader non è arrivato dove volevi.")
         }
     }
 

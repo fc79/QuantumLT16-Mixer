@@ -63,7 +63,11 @@ extension Data {
     }
 
     func floatLE(at offset: Int) -> Float {
-        Float(bitPattern: UInt32(u16LE(at: offset)) | UInt32(u16LE(at: offset + 2)) << 16)
+        Float(bitPattern: u32LE(at: offset))
+    }
+
+    func u32LE(at offset: Int) -> UInt32 {
+        UInt32(u16LE(at: offset)) | UInt32(u16LE(at: offset + 2)) << 16
     }
 
     mutating func appendLE(_ value: UInt16) {

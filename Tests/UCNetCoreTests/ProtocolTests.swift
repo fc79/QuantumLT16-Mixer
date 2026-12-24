@@ -49,10 +49,39 @@ struct OutgoingTests {
         #expect(Outgoing.set(.volume, value).encoded(to: 0x67) == nil)
     }
 
-    /// Safety: the paths the app can write.
-    @Test func onlyFourControls() {
-        #expect(Set(Control.allCases.map(\.rawValue))
-            == ["main/ch1/volume", "main/ch1/mute", "main/ch1/mono", "global/mixerMode"])
+    /// Recorded from Universal Control by tormix, on a Quantum HD 8.
+    @Test func textsAndColorsAreWhatUniversalControlSends() throws {
+        let name = try #require(Control(.line(23), .name)), color = try #require(Control(.line(23), .color))
+        #expect(Outgoing.setText(name, "Test13").encoded(to: 0x66)?.dropFirst(12)
+            == hex("6c696e652f636832332f757365726e616d65 000000 54657374313300"))
+        #expect(Outgoing.setColor(color, 0xFFF01CD2).encoded(to: 0x66)?.dropFirst(12)
+            == hex("6c696e652f636832332f636f6c6f72 000000 d21cf0ff"))
+    }
+
+    @Test func refusesTheWrongKindOfValue() throws {
+        let name = try #require(Control(.line(1), .name)), color = try #require(Control(.main, .color))
+        #expect(Outgoing.set(name, 1).encoded(to: 0x67) == nil && Outgoing.set(color, 1).encoded(to: 0x67) == nil)
+        #expect(Outgoing.setText(.mute, "a").encoded(to: 0x67) == nil && Outgoing.setColor(.mixer, 0).encoded(to: 0x67) == nil)
+        #expect(Outgoing.setText(name, "a\0b").encoded(to: 0x67) == nil)
+        #expect(Outgoing.setText(name, String(repeating: "a", count: 33)).encoded(to: 0x67) == nil)
+    }
+
+    /// Safety: exactly the paths the app can write, spelled out here on purpose.
+    @Test func onlyTheMixerCanBeWritten() {
+        var paths: Set = ["global/mixerMode"]
+        for n in 1...26 {
+            for key in ["volume", "mute", "solo", "pan", "stereopan", "link", "aux1", "aux2", "aux3", "aux4", "username", "icon_id", "color"] {
+                paths.insert("line/ch\(n)/\(key)")
+            }
+        }
+        for output in ["aux/ch1", "aux/ch2", "aux/ch3", "aux/ch4", "main/ch1"] {
+            for key in ["volume", "mute", "mono", "username", "icon_id", "color"] { paths.insert("\(output)/\(key)") }
+        }
+        #expect(Set(Control.all.map(\.rawValue)) == paths && Control.all.count == paths.count)
+        for path in ["global/msdEnabled", "line/ch27/mute", "line/ch1/mono", "main/ch1/solo", "aux/ch5/mute", "line/ch1/chnum", ""] {
+            #expect(Control(rawValue: path) == nil)
+        }
+        #expect(Control(.line(27), .mute) == nil && Control(.main, .pan) == nil)
     }
 }
 
@@ -63,12 +92,19 @@ struct IncomingTests {
         let deflated = try (Data(json.utf8) as NSData).compressed(using: .zlib) as Data
         let payload = hex("00000000 789c") + deflated + hex("00000000")
         #expect(Incoming(Message(code: "ZM", from: 0, to: 0, payload: payload))
-            == .state(["global/mixerMode": 1, "main/ch1/mute": 0, "main/ch1/volume": 0.735]))
+            == .state(["global/mixerMode": 1, "main/ch1/mute": 0, "main/ch1/volume": 0.735], texts: ["global/buildNumber": "v1"]))
     }
 
     @Test func readsAChange() {
         let payload = Data("main/ch1/mute".utf8) + hex("000000 0000803f")
         #expect(Incoming(Message(code: "PV", from: 0, to: 0, payload: payload)) == .change(path: "main/ch1/mute", value: 1))
+    }
+
+    @Test func readsTextsAndColors() {
+        let name = Data("line/ch1/username".utf8) + hex("000000 4b69636b 00")
+        #expect(Incoming(Message(code: "PS", from: 0, to: 0, payload: name)) == .text(path: "line/ch1/username", value: "Kick"))
+        let color = Data("line/ch1/color".utf8) + hex("000000 38fc2aff")
+        #expect(Incoming(Message(code: "PC", from: 0, to: 0, payload: color)) == .change(path: "line/ch1/color", value: 0xFF2AFC38))
     }
 
     @Test(arguments: ["", "00", "6162", "616200", "6162000000 0000"])
@@ -93,12 +129,14 @@ struct PacketTests {
     @Test func readsTheMainPeaks() {
         let packet = meters(left: "ffff", right: "0000")
         #expect(packet.count == 111)  // as the real ones
-        #expect(MainPeaks(packet: packet) == MainPeaks(left: 1, right: 0))
+        let peaks = Peaks(packet: packet)
+        #expect(peaks?.main == StereoPeaks(left: 1, right: 0))
+        #expect(peaks?.line(26) == 0 && peaks?.output(4) == StereoPeaks(left: 0, right: 0))
     }
 
     @Test func survivesTruncatedPackets() {
         let packet = meters(left: "ffff", right: "0000")
-        for length in 0..<packet.count { #expect(MainPeaks(packet: packet.prefix(length)) == nil) }
+        for length in 0..<packet.count { #expect(Peaks(packet: packet.prefix(length)) == nil) }
     }
 }
 

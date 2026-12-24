@@ -11,8 +11,18 @@ public struct Meter: Equatable, Sendable {
         var heldAt: TimeInterval = 0
     }
 
+    public struct Style: Equatable, Sendable {
+        /// dB per second.
+        public var fall: Double
+        public var holdsPeak: Bool
+
+        public init(fall: Double = 40, holdsPeak: Bool = true) {
+            self.fall = fall
+            self.holdsPeak = holdsPeak
+        }
+    }
+
     public static let floor = -60.0
-    static let fallPerSecond = 40.0
     static let hold: TimeInterval = 1.5
 
     public private(set) var left = Channel()
@@ -29,15 +39,15 @@ public struct Meter: Equatable, Sendable {
     }
 
     /// `peaks` nil: nothing received, as silence.
-    public mutating func update(_ peaks: MainPeaks?, at now: TimeInterval) {
+    public mutating func update(_ peaks: StereoPeaks?, at now: TimeInterval, style: Style = Style()) {
         let elapsed = max(0, now - (last ?? now))
         last = now
         for (path, value) in [(\Meter.left, peaks?.left), (\Meter.right, peaks?.right)] {
             let decibels = value.map { $0 > 0 ? 20 * log10(Double($0)) : Self.floor } ?? Self.floor
             if decibels >= -0.001 { hasClipped = true }
             var channel = self[keyPath: path]
-            channel.level = max(Self.floor, min(0, decibels), channel.level - Self.fallPerSecond * elapsed)
-            if channel.level >= channel.held || now - channel.heldAt > Self.hold {
+            channel.level = max(Self.floor, min(0, decibels), channel.level - style.fall * elapsed)
+            if !style.holdsPeak || channel.level >= channel.held || now - channel.heldAt > Self.hold {
                 channel.held = channel.level
                 channel.heldAt = now
             }
@@ -45,5 +55,13 @@ public struct Meter: Equatable, Sendable {
         }
     }
 
+    /// The card itself says that the channel clipped.
+    mutating func markClip() { hasClipped = true }
     public mutating func clearClip() { hasClipped = false }
+
+    /// Whether the two would be drawn the same.
+    func looksLike(_ other: Meter) -> Bool {
+        left.level == other.left.level && left.held == other.left.held && right.level == other.right.level
+            && right.held == other.right.held && hasClipped == other.hasClipped
+    }
 }

@@ -51,9 +51,9 @@ struct DaemonLinkTests {
     @Test func connectsAndReadsWithoutWriting() async throws {
         let link = makeLink()
         #expect(await eventually { events.statuses == [.searching, .connected] })
-        let state = events.all.compactMap { if case .state(let v) = $0 { v } else { nil } }.first
+        let state = events.all.compactMap { if case .state(let v, _) = $0 { v } else { nil } }.first
         #expect(state?["global/mixerMode"] == 1)
-        #expect(state?.count == 56)
+        #expect(state?.count == 396)
         try await Task.sleep(for: .milliseconds(300))  // several keep-alives
         link.stop()
         #expect(daemon.received == [])
@@ -68,6 +68,26 @@ struct DaemonLinkTests {
         try? await Task.sleep(for: .milliseconds(400))
         #expect(!events.all.contains(.notConfirmed(.mute)))
         #expect(daemon.received == ["main/ch1/mute=1.0"])
+        link.stop()
+    }
+
+    @Test func writesTextsAndColors() async throws {
+        let link = makeLink()
+        #expect(await eventually { events.statuses.last == .connected })
+        link.set(try #require(Control(.line(1), .name)), to: .text("Voce è"))
+        link.set(try #require(Control(.main, .color)), to: .color(0xFF2AFC38))
+        #expect(await eventually { events.all.contains(.text(path: "line/ch1/username", value: "Voce è")) })
+        #expect(await eventually { events.all.contains(.change(path: "main/ch1/color", value: 0xFF2AFC38)) })
+        link.stop()
+    }
+
+    /// The daemon stays silent when nothing changes: it is not a failure.
+    @Test func aValueTheCardAlreadyHasIsConfirmed() async {
+        let link = makeLink()
+        #expect(await eventually { events.statuses.last == .connected })
+        link.set(.mute, to: 0)
+        #expect(await eventually { events.all.contains(.change(path: "main/ch1/mute", value: 0)) })
+        #expect(!events.all.contains(.notConfirmed(.mute)))
         link.stop()
     }
 
@@ -186,9 +206,9 @@ struct DaemonLinkTests {
         #expect(daemon.clientCount == 1)
         #expect(link.takePeaks() == nil)
         link.setMetersEnabled(true)
-        var peaks: MainPeaks?
-        #expect(await eventually { peaks = link.takePeaks() ?? peaks; return (peaks?.left ?? 0) > 0.05 })
-        #expect((peaks?.left ?? 0) > (peaks?.right ?? 1))
+        var peaks: Peaks?
+        #expect(await eventually { peaks = link.takePeaks() ?? peaks; return (peaks?.main.left ?? 0) > 0.05 })
+        #expect((peaks?.line(17) ?? 0) > (peaks?.line(18) ?? 1))
         link.setMetersEnabled(false)
         #expect(await eventually { daemon.clientCount == 1 })
         #expect(link.takePeaks() == nil)

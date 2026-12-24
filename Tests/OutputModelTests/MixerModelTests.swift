@@ -1,0 +1,184 @@
+import DaemonLink
+import FakeDaemon
+import Foundation
+import Testing
+import UCNetCore
+@testable import OutputModel
+
+@MainActor
+private func eventually(_ timeout: TimeInterval = 4, _ condition: () -> Bool) async -> Bool {
+    let end = Date().addingTimeInterval(timeout)
+    while Date() < end {
+        if condition() { return true }
+        try? await Task.sleep(for: .milliseconds(5))
+    }
+    return condition()
+}
+
+@MainActor
+@Suite("Mixer model")
+struct MixerModelTests {
+    let daemon = FakeDaemon()
+    let model: MixerModel
+
+    init() {
+        daemon.start()
+        var settings = LinkSettings()
+        let daemon = daemon
+        settings.findPorts = { daemon.ports }
+        settings.isCardPresent = { true }
+        settings.isServiceInstalled = { true }
+        settings.tick = 0.05
+        settings.searchPace = 0.05
+        settings.confirmTimeout = 0.2
+        model = MixerModel(settings: settings) { _ in }
+        model.start()
+    }
+
+    @Test func readsTheWholeMixerWithoutWriting() async {
+        #expect(await eventually { model.isConnected })
+        // 8 single inputs, then 9 pairs.
+        #expect(model.inputStrips.count == 17 && model.inputStrips[8] == InputStrip(number: 9, isLinked: true))
+        #expect(model[.line(1)].label == "In 1" && model[.line(1)].name == "In 1" && model[.line(1)].icon == "guitars/electric")
+        #expect(model[.line(1)].color == 0xFFF01F11 && model[.main].color == nil)
+        #expect(model[.line(19)].value(.send1) == 0.735 && abs(model[.line(17)].decibels(.volume)) < 0.05)
+        model.setVisible(true, for: .window)
+        #expect(await eventually { model[.line(17)].meter.peak != nil && model[.output(4)].meter.peak != nil })
+        model.setVisible(false, for: .window)
+        #expect(daemon.received == [])
+        model.stop()
+    }
+
+    @Test func togglesASingleChannel() async {
+        #expect(await eventually { model.isConnected })
+        model.toggle(.line(3), .mute)
+        model.toggle(.line(3), .solo)
+        model.toggle(.output(2), .mono)
+        #expect(await eventually { model[.line(3)].isOn(.mute) && model[.line(3)].isOn(.solo) && model[.output(2)].isOn(.mono) })
+        #expect(!model[.line(4)].isOn(.mute) && model.soloStrips.map(\.number) == [3])
+        #expect(daemon.received == ["line/ch3/mute=1.0", "line/ch3/solo=1.0", "aux/ch2/mono=1.0"])
+        model.clearSolo()
+        #expect(await eventually { model.soloStrips.isEmpty })
+        // Not a parameter of the main output.
+        model.toggle(.main, .solo)
+        try? await Task.sleep(for: .milliseconds(100))
+        #expect(daemon.received.count == 4)
+        model.stop()
+    }
+
+    @Test func aPairIsOneStrip() async {
+        #expect(await eventually { model.isConnected })
+        model.toggle(.line(9), .mute)
+        #expect(await eventually { model[.line(9)].isOn(.mute) && model[.line(10)].isOn(.mute) })
+        #expect(daemon.received == ["line/ch9/mute=1.0", "line/ch10/mute=1.0"])
+        model.set(.line(9), .width, to: 0.5)
+        #expect(await eventually { daemon.value("line/ch9/pan") == 0.25 && daemon.value("line/ch10/pan") == 0.75 })
+        #expect(await eventually { model[.line(9)].value(.width) == 0.5 && model[.line(10)].value(.width) == 0.5 })
+        model.stop()
+    }
+
+    @Test func linksAndSplits() async {
+        #expect(await eventually { model.isConnected })
+        daemon.change("line/ch3/volume", to: 0.4)
+        #expect(await eventually { model[.line(3)].value(.volume) == Float(0.4) })
+        model.toggleLink(4)  // from either side
+        #expect(await eventually { model.inputStrips.contains(InputStrip(number: 3, isLinked: true)) })
+        #expect(await eventually { model[.line(4)].value(.volume) == Float(0.4) && model[.line(4)].value(.pan) == 1 })
+        model.toggleLink(3)
+        #expect(await eventually { model.inputStrips.contains(InputStrip(number: 4, isLinked: false)) })
+        model.stop()
+    }
+
+    @Test func fadersAndSends() async {
+        #expect(await eventually { model.isConnected })
+        // Down at once.
+        model.set(.line(1), .volume, to: FaderScale.position(of: -20))
+        #expect(await eventually(1) { abs(model[.line(1)].decibels(.volume) + 20) < 0.1 })
+        #expect(daemon.received.count == 1)
+        // Up in a second.
+        let start = Date()
+        model.reset(.line(1), .volume)
+        #expect(await eventually { model[.line(1)].value(.volume) == FaderScale.unity })
+        #expect(Date().timeIntervalSince(start) > 0.9)
+        model.nudge(.line(1), .send3, by: 0.5)
+        model.nudge(.line(2), .pan, by: -5)
+        #expect(await eventually { abs(model[.line(2)].value(.pan) - 0.45) < 0.001 && abs(model[.line(1)].decibels(.send3) + 59) < 0.1 })
+        #expect(model[.line(2)].position(.pan) == model[.line(2)].value(.pan))
+        model.stop()
+    }
+
+    @Test func dragsTwoControlsAtOnce() async {
+        #expect(await eventually { model.isConnected })
+        for step in 1...20 {
+            model.drag(.line(1), .send1, to: Float(step) / 40)
+            model.drag(.line(2), .volume, to: 0.7 - Float(step) / 40)
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        model.endDrag(.line(1), .send1)
+        model.endDrag(.line(2), .volume)
+        #expect(await eventually { model[.line(1)].value(.send1) == 0.5 && abs(model[.line(2)].value(.volume) - 0.2) < 0.001 })
+        #expect(daemon.received.count < 16)
+        model.stop()
+    }
+
+    @Test func namesColorsAndIcons() async {
+        #expect(await eventually { model.isConnected })
+        model.rename(.line(1), to: "  Chitarra\n ")
+        model.setColor(.line(1), to: 0xFF2AFC38)
+        model.setIcon(.main, to: "other/headphones")
+        #expect(await eventually { model[.line(1)].name == "Chitarra" && model[.line(1)].color == 0xFF2AFC38 })
+        #expect(await eventually { model[.main].icon == "other/headphones" })
+        // Empty: back to the name printed on the card.
+        model.rename(.line(1), to: " ")
+        model.setColor(.line(1), to: nil)
+        #expect(await eventually { model[.line(1)].name == "In 1" && model[.line(1)].color == nil })
+        model.stop()
+    }
+
+    @Test func copiesAMixAndUndoes() async {
+        #expect(await eventually { model.isConnected })
+        model.copyMix(.output(1))
+        model.pasteMix(into: .output(2))
+        #expect(await eventually { model[.line(19)].value(.send2) == 0.735 && model[.line(21)].value(.send2) == 0 })
+        #expect(model.canUndoPaste)
+        model.undoPaste()
+        #expect(await eventually { model[.line(19)].value(.send2) == 0 && model[.line(21)].value(.send2) == 0.735 })
+        #expect(!model.canUndoPaste)
+        // Never touches anything but the levels of that mix.
+        #expect(daemon.received.allSatisfy { $0.contains("/aux2=") })
+        model.stop()
+    }
+
+    @Test func withTheMixerOffNothingIsWritten() async {
+        #expect(await eventually { model.isConnected })
+        model.reset(.line(1), .send1)
+        model.setMixer(on: false)
+        #expect(await eventually { !model.canControl })
+        model.toggle(.line(1), .mute)
+        model.set(.line(1), .volume, to: 0)
+        model.drag(.line(1), .pan, to: 0)
+        model.toggleLink(1)
+        try? await Task.sleep(for: .milliseconds(100))
+        #expect(daemon.received == ["global/mixerMode=0.0"])
+        model.stop()
+    }
+
+    @Test func reportsAWriteNotConfirmed() async {
+        #expect(await eventually { model.isConnected })
+        daemon.setConfirms(false)
+        model.set(.line(5), .volume, to: 0)
+        #expect(await eventually { model.failure == Control(.line(5), .volume) })
+        #expect(model[.line(5)].position(.volume) == model[.line(5)].value(.volume) && model[.line(5)].value(.volume) > 0.7)
+        model.stop()
+    }
+
+    @Test func theCardSaysThatItClipped() async {
+        #expect(await eventually { model.isConnected })
+        model.setVisible(true, for: .window)
+        daemon.change("line/ch7/clip", to: 1)
+        #expect(await eventually { model[.line(7)].meter.hasClipped })
+        model.clearClip(.line(7))
+        #expect(!model[.line(7)].meter.hasClipped)
+        model.stop()
+    }
+}

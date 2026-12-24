@@ -15,7 +15,7 @@ public enum LinkStatus: Equatable, Sendable {
     case cardNotConnected
     case serviceMissing
     case serviceNotResponding
-    /// The daemon answers, but without the four controls we know.
+    /// The daemon answers, but without the controls we know.
     case unsupported
     case connected
 }
@@ -25,8 +25,9 @@ public enum LinkEvent: Equatable, Sendable {
     /// Where the card answered: worth remembering for the next launch.
     case found(Endpoint)
     /// All the values, right before `.status(.connected)`.
-    case state([String: Double])
+    case state([String: Double], texts: [String: String])
     case change(path: String, value: Double)
+    case text(path: String, value: String)
     /// The card did not confirm the last value sent.
     case notConfirmed(Control)
 }
@@ -58,20 +59,23 @@ public final class DaemonLink: @unchecked Sendable {
     // Confined to `queue`.
     private var timer: DispatchSourceTimer?
     private var status: LinkStatus?
-    private var search: Channel?
+    private var search: SocketChannel?
     private var searchDecoder = MessageDecoder()
-    private var control: Channel?
+    private var control: SocketChannel?
     private var decoder = MessageDecoder()
     private var endpoint: Endpoint?
     private var lastKnown: Endpoint?
     private var ticksSearching = 0
-    private var pending: [Control: (value: Float, id: Int)] = [:]
+    private var pending: [Control: (value: Value, id: Int)] = [:]
+    /// The last values received.
+    private var numbers: [String: Double] = [:]
+    private var texts: [String: String] = [:]
     private var lastID = 0
     private var wantsMeters = false
-    private var meterControl: Channel?
-    private var meterInput: Channel?
+    private var meterControl: SocketChannel?
+    private var meterInput: SocketChannel?
 
-    private let peaks = OSAllocatedUnfairLock<MainPeaks?>(initialState: nil)
+    private let peaks = OSAllocatedUnfairLock<Peaks?>(initialState: nil)
 
     public init(settings: LinkSettings = LinkSettings(), onEvent: @escaping @Sendable (LinkEvent) -> Void) {
         self.settings = settings
@@ -110,11 +114,27 @@ public final class DaemonLink: @unchecked Sendable {
         }
     }
 
-    /// Asks the card for a new value (0...1). The outcome is a `.change` or `.notConfirmed`.
-    public func set(_ target: Control, to value: Float) {
+    public enum Value: Equatable, Sendable {
+        /// 0...1
+        case number(Float)
+        case text(String)
+        case color(UInt32)
+
+        func message(for target: Control) -> Outgoing {
+            switch self {
+            case .number(let value): .set(target, value)
+            case .text(let text): .setText(target, text)
+            case .color(let color): .setColor(target, color)
+            }
+        }
+    }
+
+    /// Asks the card for a new value. The outcome is a `.change`, a `.text` or
+    /// `.notConfirmed`.
+    public func set(_ target: Control, to value: Value) {
         queue.async { [self] in
             guard status == .connected, let control, let endpoint,
-                  let data = Outgoing.set(target, value).encoded(to: endpoint.device)
+                  let data = value.message(for: target).encoded(to: endpoint.device)
             else { return onEvent(.notConfirmed(target)) }
             lastID += 1
             let id = lastID
@@ -126,8 +146,22 @@ public final class DaemonLink: @unchecked Sendable {
             queue.asyncAfter(deadline: .now() + settings.confirmTimeout) { [weak self] in
                 guard let self, self.pending[target]?.id == id else { return }
                 self.pending[target] = nil
-                self.onEvent(.notConfirmed(target))
+                // The daemon says nothing about a value it already has.
+                guard self.has(value, target) else { return self.onEvent(.notConfirmed(target)) }
+                let path = target.rawValue
+                if let number = self.numbers[path] { self.onEvent(.change(path: path, value: number)) }
+                if let text = self.texts[path] { self.onEvent(.text(path: path, value: text)) }
             }
+        }
+    }
+
+    public func set(_ target: Control, to value: Float) { set(target, to: .number(value)) }
+
+    private func has(_ value: Value, _ target: Control) -> Bool {
+        switch value {
+        case .number(let number): numbers[target.rawValue].map { abs($0 - Double(number)) < 0.006 } ?? false
+        case .text(let text): texts[target.rawValue] == text
+        case .color(let color): numbers[target.rawValue] == Double(color)
         }
     }
 
@@ -140,7 +174,7 @@ public final class DaemonLink: @unchecked Sendable {
     }
 
     /// The highest peaks since the last call; nil if no packet has arrived.
-    public func takePeaks() -> MainPeaks? {
+    public func takePeaks() -> Peaks? {
         peaks.withLock { value in
             defer { value = nil }
             return value
@@ -181,10 +215,10 @@ public final class DaemonLink: @unchecked Sendable {
     private func startSearch(on port: UInt16) {
         guard let socket = Socket.connect(port: port) else { return }
         searchDecoder = MessageDecoder()
-        let channel = Channel(socket, on: queue) { [weak self] read in
+        let channel = SocketChannel(socket, on: queue) { [weak self] read in
             guard let self, case .data(let data) = read else { return }
             for message in self.searchDecoder.feed(data) {
-                guard self.search != nil, case .state(let values)? = Incoming(message), Self.isKnownCard(values)
+                guard self.search != nil, case .state(let values, _)? = Incoming(message), Self.isKnownCard(values)
                 else { continue }
                 // Found: a clean connection, to this address only.
                 self.search = nil
@@ -196,7 +230,7 @@ public final class DaemonLink: @unchecked Sendable {
         ask(addresses.map(UInt16.init), port: port, on: channel)
     }
 
-    private func ask(_ addresses: [UInt16], port: UInt16, on channel: Channel) {
+    private func ask(_ addresses: [UInt16], port: UInt16, on channel: SocketChannel) {
         for address in addresses.prefix(32) {
             _ = send(.subscribe(clientName: "Quantum"), on: channel, to: Endpoint(port: port, device: address))
         }
@@ -207,17 +241,16 @@ public final class DaemonLink: @unchecked Sendable {
         }
     }
 
-    /// The four controls and the 26 channels of an LT 16, no more.
+    /// Every control of an LT 16, and its 26 channels, no more.
     private static func isKnownCard(_ values: [String: Double]) -> Bool {
-        Control.allCases.allSatisfy { values[$0.rawValue] != nil }
-            && values["line/ch26/mute"] != nil && values["line/ch27/mute"] == nil
+        Control.all.allSatisfy { $0.kind == .text || values[$0.rawValue] != nil } && values["line/ch27/mute"] == nil
     }
 
     private func connect(to target: Endpoint) {
         guard control == nil, status != .unsupported, let socket = Socket.connect(port: target.port) else { return }
         decoder = MessageDecoder()
         endpoint = target
-        let channel = Channel(socket, on: queue) { [weak self] read in self?.received(read) }
+        let channel = SocketChannel(socket, on: queue) { [weak self] read in self?.received(read) }
         control = channel
         guard send(.subscribe(clientName: "Quantum"), on: channel, to: target) else { return lostConnection() }
         queue.asyncAfter(deadline: .now() + settings.answerTimeout) { [weak self, weak channel] in
@@ -233,7 +266,7 @@ public final class DaemonLink: @unchecked Sendable {
         }
         for message in decoder.feed(data) {
             switch Incoming(message) {
-            case .state(let values):
+            case .state(let values, let texts):
                 guard Self.isKnownCard(values) else {
                     log.error("The state lacks known controls")
                     disconnect()
@@ -244,19 +277,28 @@ public final class DaemonLink: @unchecked Sendable {
                     lastKnown = endpoint
                     onEvent(.found(endpoint))
                 }
-                onEvent(.state(values))
+                numbers = values
+                self.texts = texts
+                onEvent(.state(values, texts: texts))
                 report(.connected)
                 updateMeters()
             case .change(let path, let value):
-                if let target = Control(rawValue: path), let sent = pending[target],
-                   abs(Double(sent.value) - value) < 0.001 {
-                    pending[target] = nil
-                }
+                numbers[path] = value
+                confirm(path)
                 onEvent(.change(path: path, value: value))
+            case .text(let path, let value):
+                texts[path] = value
+                confirm(path)
+                onEvent(.text(path: path, value: value))
             case nil:
                 break
             }
         }
+    }
+
+    private func confirm(_ path: String) {
+        guard let target = Control(rawValue: path), let sent = pending[target], has(sent.value, target) else { return }
+        pending[target] = nil
     }
 
     // MARK: Leaving
@@ -285,13 +327,13 @@ public final class DaemonLink: @unchecked Sendable {
         guard wantsMeters, status == .connected, let endpoint else { return closeMeters() }
         guard meterControl == nil, let input = Socket.udp(), let socket = Socket.connect(port: endpoint.port)
         else { return }
-        meterInput = Channel(input, on: queue) { [weak self] read in
-            guard case .data(let packet) = read, let new = MainPeaks(packet: packet) else { return }
+        meterInput = SocketChannel(input, on: queue) { [weak self] read in
+            guard case .data(let packet) = read, let new = Peaks(packet: packet) else { return }
             self?.peaks.withLock { value in
-                value = MainPeaks(left: max(value?.left ?? 0, new.left), right: max(value?.right ?? 0, new.right))
+                if value == nil { value = new } else { value?.merge(new) }
             }
         }
-        let channel = Channel(socket, on: queue) { [weak self] read in
+        let channel = SocketChannel(socket, on: queue) { [weak self] read in
             if case .closed = read { self?.closeMeters() }  // retried at the next tick
         }
         meterControl = channel
@@ -308,7 +350,7 @@ public final class DaemonLink: @unchecked Sendable {
 
     // MARK: Helpers
 
-    private func send(_ message: Outgoing, on channel: Channel, to target: Endpoint) -> Bool {
+    private func send(_ message: Outgoing, on channel: SocketChannel, to target: Endpoint) -> Bool {
         message.encoded(to: target.device).map(channel.socket.send) ?? false
     }
 
@@ -321,7 +363,7 @@ public final class DaemonLink: @unchecked Sendable {
 }
 
 /// A socket read whenever it has data, until released.
-package final class Channel: @unchecked Sendable {
+package final class SocketChannel: @unchecked Sendable {
     package let socket: Socket
     private let source: DispatchSourceRead
 
