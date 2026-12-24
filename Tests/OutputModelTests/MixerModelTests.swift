@@ -89,6 +89,29 @@ struct MixerModelTests {
         model.stop()
     }
 
+    @Test func splittingBringsThePansBack() async {
+        #expect(await eventually { model.isConnected })
+        func pans(_ n: Int) -> [Float] { [model[.line(n)].value(.pan), model[.line(n + 1)].value(.pan)] }
+        daemon.change("line/ch3/pan", to: 0.3)
+        #expect(await eventually { pans(3) == [0.3, 0.5] })
+        model.toggleLink(3)
+        #expect(await eventually { model[.line(3)].isOn(.link) && pans(3) == [0, 1] })
+        model.toggleLink(3)
+        #expect(await eventually { !model[.line(3)].isOn(.link) && pans(3) == [0.3, 0.5] })
+        // Linked before the app started: not known.
+        #expect(pans(9) == [0, 1])
+        model.toggleLink(9)
+        #expect(await eventually { pans(9) == [0.5, 0.5] })
+        // Split by another program: nothing is written.
+        let written = daemon.received.count
+        daemon.change("line/ch11/link", to: 0)
+        daemon.change("line/ch12/link", to: 0)
+        #expect(await eventually { !model[.line(11)].isOn(.link) })
+        try? await Task.sleep(for: .milliseconds(150))
+        #expect(daemon.received.count == written && pans(11) == [0, 1])
+        model.stop()
+    }
+
     @Test func linkingNeverMakesALevelJumpUp() async {
         daemon.change("line/ch6/volume", to: 0)
         #expect(await eventually { model.isConnected })

@@ -96,6 +96,10 @@ public final class MixerModel {
     @ObservationIgnored private var dragging: Set<Control> = []
     @ObservationIgnored private var ramps: [Control: Task<Void, Never>] = [:]
     @ObservationIgnored private var linking: [Channel: Task<Void, Never>] = [:]
+    /// The pans of two channels before they were linked here, by the left one.
+    @ObservationIgnored private var pansBefore: [Channel: (left: Float, right: Float)] = [:]
+    /// Pairs being split here, until the card confirms.
+    @ObservationIgnored private var splitting: Set<Channel> = []
     @ObservationIgnored private var senders: [Control: Task<Void, Never>] = [:]
     @ObservationIgnored private var viewers: Set<Viewer> = []
     @ObservationIgnored private var meterViews: [MeterView] = []
@@ -188,12 +192,14 @@ public final class MixerModel {
         case .state(let numbers, let texts):
             for (path, value) in numbers { store(value, at: path) }
             for (path, text) in texts { store(text, at: path) }
+            pansBefore = pansBefore.filter { self[$0.key].isOn(.link) }
         case .change(let path, let value):
             store(value, at: path)
             if let control = Control(rawValue: path) {
                 settle(control, value)
                 if control == failure { failure = nil }
                 if control == .mixer, value < 0.5 { stopMoving() }
+                if control.field == .link, value < 0.5, let channel = control.channel { restorePans(channel) }
             }
             changed(path)
         case .text(let path, let text):
@@ -201,6 +207,7 @@ public final class MixerModel {
             if path == failure?.rawValue { failure = nil }
         case .notConfirmed(let control):
             stop(control)
+            if control.field == .link, let channel = control.channel { splitting.remove(channel) }
             if isConnected { failure = control }
         case .found:
             break
@@ -273,7 +280,11 @@ public final class MixerModel {
         guard canControl, let control = Control(left, .link) else { return }
         linking[left]?.cancel()
         linking[left] = nil
-        if self[left].isOn(.link) { return send(control, .number(0)) }
+        if self[left].isOn(.link) {
+            splitting.insert(left)
+            return send(control, .number(0))
+        }
+        pansBefore[left] = (self[left].value(.pan), self[right].value(.pan))
         let levels = [.volume] + Field.sends
         let rises = levels.contains { self[left].value($0) > self[right].value($0) }
         for field in levels { set(right, field, to: self[left].value(field)) }
@@ -287,6 +298,17 @@ public final class MixerModel {
             guard levels.allSatisfy({ abs(self[left].value($0) - self[right].value($0)) < 0.01 }) else { return }
             self.send(control, .number(1))
         }
+    }
+
+    /// A pair leaves one channel at the far left and one at the far right: back
+    /// to where they were, or to the center if not known. Only once split, as
+    /// the card sets the pans of a pair by itself; and only if split here.
+    private func restorePans(_ left: Channel) {
+        guard case .line(let n) = left, n % 2 == 1 else { return }
+        let pans = pansBefore.removeValue(forKey: left) ?? (0.5, 0.5)
+        guard splitting.remove(left) != nil else { return }
+        if let pan = Control(left, .pan) { link.set(pan, to: .number(pans.left)) }
+        if let pan = Control(.line(n + 1), .pan) { link.set(pan, to: .number(pans.right)) }
     }
 
     public func clearSolo() {
@@ -465,6 +487,7 @@ public final class MixerModel {
     }
 
     private func stopMoving() {
+        splitting = []
         linking.values.forEach { $0.cancel() }
         linking = [:]
         for control in Control.all { stop(control) }
