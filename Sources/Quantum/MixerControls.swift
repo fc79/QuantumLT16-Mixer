@@ -264,7 +264,7 @@ struct ClipButton: View {
         let hasClipped = model.isConnected && channels.contains { model[$0].hasClipped }
         let excess = channels.compactMap { model[$0].excess }.max().map(Format.decibels)
         Button { channels.forEach(model.clearClip) } label: {
-            Text(verbatim: excess.map { isGroup ? "CLIP \($0)" : $0 } ?? (isGroup ? "CLIP" : "!"))
+            Text(verbatim: excess ?? (isGroup ? "CLIP" : "!"))
                 .font(.system(size: 12, weight: .bold)).monospacedDigit().foregroundStyle(.white)
                 .lineLimit(1).minimumScaleFactor(0.9)
                 .frame(maxWidth: .infinity).frame(height: 24)

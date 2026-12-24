@@ -261,6 +261,8 @@
 "Chiuso" = "Closed";
 "Coppia stereo con %@" = "Stereo pair with %@";
 "Fader:" = "Faders:";
+"Ogni fader regola la sua uscita." = "Each fader sets its own output.";
+"Solo attivo su %@" = "Solo on %@";
 "I fader blu regolano le casse." = "The blue faders set the speakers.";
 "I fader verdi regolano quanto va a %@, non alle casse." = "The green faders set what goes to %@, not to the speakers.";
 "Ingressi" = "Inputs";

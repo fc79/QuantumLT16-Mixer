@@ -63,6 +63,12 @@ struct MixerCheck {
         print("sends hidden, shorter by:", wide.height - window.frame.height)
         await click("Mandate")
         print("shown again:", window.frame)
+        await click("Ingressi")
+        await click("Uscite")
+        print("all closed:", window.frame.size, "input controls gone:", frame("Mandate") == nil)
+        await click("Uscite")
+        await click("Ingressi")
+        print("open again:", window.frame.size == wide.size, "input controls back:", frame("Mandate") != nil)
         for n in [1, 7] {
             await click("In \(n), In \(n + 1), Stereo")
             await pause(1.5)

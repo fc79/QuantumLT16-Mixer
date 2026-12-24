@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gruppi chiusi più stretti</title>
+<style>
+:root{color-scheme:light dark;--page:#dcdde0;--bg:#ececec;--out:#dedee0;--ink:#1d1d1f;--soft:#55555a;--edge:#a9a9ae;--box:#e2e2e4;--btn:#fff;--track:#c4c4c8;--green:#4f9f55;--blue:#2a5fc9;--red:#e8473b;--amber:#9a5200;--clip:#b3352c}
+@media(prefers-color-scheme:dark){:root{--page:#1b1b1d;--bg:#323234;--out:#3b3b3e;--ink:#f2f2f4;--soft:#b9b9bf;--edge:#66666c;--box:#3a3a3d;--btn:#55555a;--track:#58585c;--green:#69bb6c;--blue:#4379e0;--amber:#a85a00}}
+*{box-sizing:border-box}body{margin:0;padding:24px;background:var(--page);color:var(--ink);font:13px -apple-system,system-ui,sans-serif}
+h1{font-size:20px;margin:0 0 4px}h2{font-size:15px;margin:0 0 2px}p{margin:0 0 10px;color:var(--soft);font-size:14px;max-width:70ch;line-height:1.4}
+.tools{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 22px}
+button{font:inherit;color:inherit}.tools button{padding:6px 12px;min-height:32px;border-radius:7px;border:1px solid var(--edge);background:var(--btn)}
+.tools button[aria-pressed=true]{background:var(--blue);border-color:var(--blue);color:#fff;font-weight:600}
+:focus-visible{outline:3px solid var(--blue);outline-offset:1px}
+section{margin-bottom:28px}.scroll{overflow-x:auto;padding:4px 4px 12px}
+.pop{background:var(--bg);border-radius:12px;box-shadow:0 0 0 1px var(--edge),0 8px 22px #0004;display:flex;flex-direction:column;height:427px;overflow:hidden;position:relative}
+.bar{height:38px;display:flex;align-items:center;gap:8px;padding:0 10px;border-bottom:1px solid var(--edge);flex:none;font-weight:600;white-space:nowrap}
+.ctl{background:var(--btn);border:1px solid var(--edge);border-radius:6px;height:22px;padding:0 7px;display:flex;align-items:center;font-weight:400}
+.sp{flex:1}.sw{width:38px;height:22px;border-radius:11px;background:var(--blue);position:relative}.sw:after{content:"";position:absolute;right:2px;top:2px;width:18px;height:18px;border-radius:9px;background:#fff}
+.row{display:flex;flex:1;min-height:0}.g{padding:4px 6px 6px;border-right:1px solid var(--edge);display:flex;flex-direction:column;gap:4px;flex:none}.g.o{background:var(--out)}.g:last-child{border:0}
+.t{height:24px;border:0;background:none;padding:0;display:flex;align-items:center;gap:4px;font-weight:700;white-space:nowrap;cursor:pointer;text-align:left}
+.t i{font-style:normal;width:11px;font-size:10px;text-align:center}
+.strips{display:flex;gap:2px;flex:1}.s{width:54px;border:1px solid var(--edge);border-radius:7px;background:var(--box);padding:2px;display:flex;flex-direction:column;align-items:center;gap:4px}
+.n{width:100%;height:34px;border-radius:5px;border:1px solid var(--edge);background:var(--btn);display:grid;place-items:center;font-weight:600;font-size:12px;text-align:center;line-height:1.1}
+.ms{display:flex;gap:2px;width:100%}.ms b{flex:1;height:24px;border:1px solid var(--edge);border-radius:5px;background:var(--btn);display:grid;place-items:center;font-size:12px}
+.v{height:24px;font-weight:600;display:grid;place-items:center}.lane{flex:1;display:flex;width:100%;justify-content:space-around;padding:0 4px}
+.f{width:4px;z-index:1;left:4px;background:linear-gradient(var(--track) 27%,var(--blue) 27%);border-radius:2px;position:relative}.f:after{content:"";position:absolute;left:-11px;top:calc(27% - 9px);width:26px;height:18px;border-radius:5px;background:linear-gradient(#fff 45%,#000 45% 55%,#fff 55%);border:2px solid var(--blue)}
+.m{width:14px;background:linear-gradient(var(--track) var(--l),var(--green) var(--l));position:relative}.m:after{content:"";position:absolute;left:0;right:0;top:calc(var(--l) - 12%);height:2px;background:var(--ink)}
+.c{flex:1;border:1px solid var(--edge);border-radius:7px;background:var(--box);display:flex;flex-direction:column;align-items:center;gap:4px;padding:4px 1px;cursor:pointer;min-width:0;width:100%}
+.c .m{flex:1}.tag{width:calc(100% - 6px);height:24px;border-radius:5px;color:#fff;display:grid;place-items:center;font-weight:700;font-size:12px;visibility:hidden;flex:none}.alarm .tag{visibility:visible}
+.c .who{height:18px;font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.tab{writing-mode:vertical-rl;transform:rotate(180deg);font-weight:700;font-size:13px;white-space:nowrap}
+.tabrow{flex:1;display:flex;gap:3px;justify-content:center;align-items:stretch;min-height:0}.tabrow .m{width:10px}.tabrow .tab{text-align:right}
+.foot{height:37px;border-top:1px solid var(--edge);display:flex;align-items:center;padding:0 10px;color:var(--soft);flex:none;line-height:1.2}
+.w{font-variant-numeric:tabular-nums;font-weight:600;color:var(--ink)}
+</style></head><body>
+<h1>Gruppi chiusi più stretti</h1>
+<p>Misure reali, in punti. Fai clic sul titolo di un gruppo per aprirlo o chiuderlo: vale per tutte e tre le versioni.</p>
+<div class="tools" id="tools"></div><div id="list"></div>
+<script>
+(function(){
+const G=[{k:"in",t:"Ingressi",n:["In 1","In 2","In 3","In 4","In 5","In 6","In 7","In 8","In 9‑10","In 11‑12","In 13‑14","In 15‑16"],who:"In 1",l:"45%"},{k:"usb",t:"USB",n:["USB 1‑2","USB 3‑4","USB 5‑6","USB 7‑8","Virtual"],who:"USB 1‑2",l:"32%"},{k:"out",t:"Uscite",n:["Out 3/4","Out 5/6","Out 7/8","Loop 1"],who:"Loop 1",l:"50%"}];
+const V=[{id:"oggi",h:"Oggi",p:"86 punti per gruppo; 120 quando sono tutti chiusi, perché la barra in alto ne chiede 450."},
+{id:"a",h:"A. Colonna stretta (la mia proposta)",p:"70 punti, sempre uguali. Restano titolo dritto, livello, nome del canale e avvisi. Con Ingressi e USB chiusi spariscono Fader, Mandate e copia, che regolano solo quelle strisce."},
+{id:"b",h:"B. Linguetta con il titolo in verticale",p:"40 punti. È la più stretta, ma il titolo si legge girando la testa, il nome del canale più forte non c'è più e gli avvisi si riducono a S e !. Con tutto chiuso si allarga a 60, per far stare la riga in basso."}];
+const open={in:false,usb:false,out:false};let alarm=false;
+const strip=(n,o)=>`<div class="s"><div class="n">${n}</div><div class="ms"><b>M</b><b>${o?"◎":"S"}</b></div><div class="v">0,0</div><div class="lane"><div class="f"></div><div class="m" style="--l:55%"></div></div></div>`;
+function pop(v){
+ const any=open.in||open.usb||open.out,inputs=open.in||open.usb;
+ const cw=v.id=="oggi"?(any?86:120):v.id=="a"?70:(any?40:60);
+ let w=66+3;const gs=G.map(g=>{const o=open[g.k],gw=o?g.n.length*56-2+12:cw;w+=gw;
+  const title=v.id=="b"&&!o?"":`<button class="t" data-k="${g.k}" aria-expanded="${o}" style="${v.id=="a"&&!o?"margin:0 -4px;gap:1px":""}"><i>${o?"⌄":"›"}</i>${g.t}</button>`;
+  const al=alarm&&g.k=="in"?" alarm":"";
+  const body=o?`<div class="strips">${g.n.map(n=>strip(n,g.k=="out")).join("")}</div>`
+   :v.id=="b"?`<div class="c${al}" role="button" tabindex="0" aria-label="${g.t}" data-k="${g.k}" style="padding:3px"><i style="font-style:normal;height:18px;font-weight:700">›</i><span class="tag" style="background:var(--amber)">S</span><span class="tag" style="background:var(--clip)">!</span><div class="tabrow"><span class="tab">${g.t}</span><div class="m" style="--l:${g.l}"></div></div></div>`
+   :`<div class="c${al}" data-k="${g.k}"><span class="tag" style="background:var(--amber)">Solo</span><span class="tag" style="background:var(--clip)">CLIP</span><div class="m" style="--l:${g.l}"></div><span class="who">${g.who}</span></div>`;
+  return `<div class="g ${g.k=="out"?"o":""}" style="width:${gw}px">${title}${body}</div>`}).join("");
+ const slim=v.id!="oggi"&&!inputs;w=Math.max(w,slim?0:450);
+ const bar=(slim?"":`Fader:<span class="ctl" style="width:112px">Main L/R</span><span class="ctl">Mandate</span><span class="ctl">⧉ ⌄</span>`)+`<span class="sp"></span>Mixer<span class="sw"></span><span class="ctl">⚙</span>`;
+ const msg=alarm?"Solo attivo su In 3: gli altri canali non si sentono.":"I fader blu regolano le casse.";
+ return `<section><h2>${v.h} <span class="w">· fumetto largo ${w} punti</span></h2><p>${v.p}</p><div class="scroll"><div class="pop" style="width:${w}px"><div class="bar">${bar}</div><div class="row">${gs}<span class="sp" style="flex:${v.id=="oggi"||!slim?1:0}"></span><div class="g o" style="border-left:1px solid var(--edge);width:67px"><span class="t" style="justify-content:center;cursor:default">Casse</span><div class="strips">${strip("Main L/R",1)}</div></div></div><div class="foot">${msg}</div></div></div></section>`}
+const P=[["Tutti chiusi",{in:0,usb:0,out:0}],["Solo Uscite aperte",{in:0,usb:0,out:1}],["Solo USB aperto",{in:0,usb:1,out:0}],["Solo Ingressi aperti",{in:1,usb:0,out:0}]];
+function draw(){
+ tools.innerHTML=P.map(([t,s],i)=>`<button data-p="${i}" aria-pressed="${G.every(g=>!!s[g.k]==open[g.k])}">${t}</button>`).join("")+`<button data-a aria-pressed="${alarm}">Con Solo e CLIP</button>`;
+ list.innerHTML=V.map(pop).join("")}
+const tools=document.getElementById("tools"),list=document.getElementById("list");
+document.addEventListener("click",e=>{const b=e.target.closest("[data-p],[data-a],[data-k]");if(!b)return;
+ if(b.dataset.p){const s=P[b.dataset.p][1];for(const k in open)open[k]=!!s[k]}else if(b.dataset.k)open[b.dataset.k]=!open[b.dataset.k];else alarm=!alarm;draw()});
+document.addEventListener("keydown",e=>{if((e.key=="Enter"||e.key==" ")&&e.target.matches("[role=button]")){e.preventDefault();e.target.click()}});
+draw()})();
+</script></body></html>
