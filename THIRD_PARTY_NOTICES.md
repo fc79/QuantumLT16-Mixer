@@ -24,3 +24,10 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+---
+
+The text and color messages, the way linked channels follow each other and the
+stereo width come from the protocol notes and the recorded messages of
+[tormix](https://github.com/triangulatedas/tormix), GPL-3 like Quantum. No code
+was copied.
