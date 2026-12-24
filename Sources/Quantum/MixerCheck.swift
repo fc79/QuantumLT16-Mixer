@@ -28,6 +28,9 @@ struct MixerCheck {
     }
 
     private func check() async {
+        setvbuf(stdout, nil, _IOLBF, 0)
+        item.clicksElsewhere = 0
+        defer { print("clicks elsewhere meanwhile, ignored:", item.clicksElsewhere ?? 0) }
         await pause(1.5)
         item.open()
         NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: NSNumber(true), with: "AXEnhancedUserInterface")

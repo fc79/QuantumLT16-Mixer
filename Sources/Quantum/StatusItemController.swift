@@ -145,11 +145,24 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
 
     /// Esc closes the settings, or answers a question, or closes the mixer. A
     /// name or a value being typed takes it by itself.
+    #if DEBUG
+    /// During `MixerCheck`, someone may be using the Mac: their clicks are counted
+    /// and do not close the mixer.
+    var clicksElsewhere: Int?
+    #endif
+
+    private func clickedElsewhere() {
+        #if DEBUG
+        if let clicksElsewhere { return self.clicksElsewhere = clicksElsewhere + 1 }
+        #endif
+        popover.close()
+    }
+
     private func installMonitors() {
         guard monitors.isEmpty else { return }
         // Clicks in other apps.
         let outside = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) {
-            [weak self] _ in Task { @MainActor in self?.popover.close() }
+            [weak self] _ in Task { @MainActor in self?.clickedElsewhere() }
         }
         let escape = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             nonisolated(unsafe) let event = event
