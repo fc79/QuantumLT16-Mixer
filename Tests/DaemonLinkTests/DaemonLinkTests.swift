@@ -36,7 +36,7 @@ struct DaemonLinkTests {
         let daemon = daemon
         settings.findPorts = { daemon.ports }
         settings.searchPace = 0.05
-        settings.isCardPresent = { true }
+        settings.watchCard = daemon.cable.watch
         settings.isServiceInstalled = { true }
         settings.tick = 0.05
         settings.answerTimeout = 0.5
@@ -129,14 +129,20 @@ struct DaemonLinkTests {
     }
 
     @Test func followsTheCable() async {
-        let plugged = OSAllocatedUnfairLock(initialState: true)
-        let link = makeLink { $0.isCardPresent = { plugged.withLock { $0 } } }
+        let searches = OSAllocatedUnfairLock(initialState: 0)
+        let daemon = daemon
+        let link = makeLink { $0.isServiceInstalled = { searches.withLock { $0 += 1 }; return true } }
         #expect(await eventually { events.statuses.last == .connected })
-        plugged.withLock { $0 = false }
+        daemon.cable.setPlugged(false)
         #expect(await eventually { events.statuses.last == .cardNotConnected })
         #expect(await eventually { daemon.clientCount == 0 })
-        plugged.withLock { $0 = true }
+        // Without the card nothing runs, not even a check.
+        let count = searches.withLock { $0 }
+        try? await Task.sleep(for: .milliseconds(300))
+        #expect(searches.withLock { $0 } == count)
+        daemon.cable.setPlugged(true)
         #expect(await eventually { events.statuses.last == .connected })
+        #expect(daemon.received == [])
         link.stop()
     }
 

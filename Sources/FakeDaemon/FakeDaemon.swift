@@ -9,9 +9,42 @@
 import DaemonLink
 import Foundation
 import UCNetCore
+import os
+
+/// The USB cable of the pretend card.
+public final class FakeCable: Sendable {
+    private final class Watcher: Sendable {
+        let call: @Sendable (Bool) -> Void
+        init(_ call: @escaping @Sendable (Bool) -> Void) { self.call = call }
+    }
+    private struct Weak: Sendable { weak var watcher: Watcher? }
+    private let state = OSAllocatedUnfairLock<(isPlugged: Bool, watchers: [Weak])>(initialState: (true, []))
+
+    public init() {}
+
+    public func setPlugged(_ isPlugged: Bool) {
+        let watchers = state.withLock { state in
+            state.isPlugged = isPlugged
+            return state.watchers.compactMap(\.watcher)
+        }
+        watchers.forEach { $0.call(isPlugged) }
+    }
+
+    /// For `LinkSettings.watchCard`.
+    @Sendable public func watch(on queue: DispatchQueue, changed: @escaping @Sendable (Bool) -> Void) -> AnyObject {
+        let watcher = Watcher { isPlugged in queue.async { changed(isPlugged) } }
+        let isPlugged = state.withLock { state in
+            state.watchers.append(Weak(watcher: watcher))
+            return state.isPlugged
+        }
+        changed(isPlugged)
+        return watcher
+    }
+}
 
 public final class FakeDaemon: @unchecked Sendable {
     public static let device: UInt16 = 0x67
+    public let cable = FakeCable()
 
     /// Used on `queue` only.
     private final class Client: @unchecked Sendable {

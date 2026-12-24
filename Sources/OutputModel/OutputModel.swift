@@ -37,6 +37,8 @@ public final class OutputModel {
 
     public var status: LinkStatus { mixer.status }
     public var isConnected: Bool { mixer.isConnected }
+    /// Plugged into this Mac; false until known.
+    public var isCardPresent: Bool { mixer.isCardPresent }
 
     /// What is heard: with the mixer off the card keeps mute, mono and fader
     /// but applies none of them.

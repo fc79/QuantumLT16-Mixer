@@ -26,7 +26,7 @@ struct OutputModelTests {
         var settings = LinkSettings()
         let daemon = daemon
         settings.findPorts = { daemon.ports }
-        settings.isCardPresent = { true }
+        settings.watchCard = daemon.cable.watch
         settings.isServiceInstalled = { true }
         settings.tick = 0.05
         settings.searchPace = 0.05
@@ -176,6 +176,16 @@ struct OutputModelTests {
         model.setVisible(true)
         #expect(await eventually { model.mixer[.main].meter.peak != nil })
         model.setVisible(false)
+        model.stop()
+    }
+
+    @Test func knowsWhetherTheCardIsPluggedIn() async {
+        #expect(!model.isCardPresent)  // not known yet: no icon
+        #expect(await eventually { model.isConnected && model.isCardPresent })
+        daemon.cable.setPlugged(false)
+        #expect(await eventually { !model.isCardPresent && !model.isConnected })
+        daemon.cable.setPlugged(true)
+        #expect(await eventually { model.isCardPresent && model.isConnected })
         model.stop()
     }
 

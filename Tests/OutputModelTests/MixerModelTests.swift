@@ -26,7 +26,7 @@ struct MixerModelTests {
         var settings = LinkSettings()
         let daemon = daemon
         settings.findPorts = { daemon.ports }
-        settings.isCardPresent = { true }
+        settings.watchCard = daemon.cable.watch
         settings.isServiceInstalled = { true }
         settings.tick = 0.05
         settings.searchPace = 0.05

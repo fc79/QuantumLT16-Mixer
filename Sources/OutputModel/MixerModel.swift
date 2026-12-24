@@ -87,6 +87,7 @@ public struct InputStrip: Identifiable, Equatable, Sendable {
 @Observable
 public final class MixerModel {
     public private(set) var status = LinkStatus.searching
+    private(set) var isCardPresent = false
     public private(set) var isMixerOn = false
     /// The control whose last change the card did not confirm.
     public private(set) var failure: Control?
@@ -188,6 +189,7 @@ public final class MixerModel {
         switch event {
         case .status(let new):
             status = new
+            if isCardPresent != (new != .cardNotConnected) { isCardPresent.toggle() }
             if new != .connected {
                 stopMoving()
                 channels.values.forEach { $0.forget() }

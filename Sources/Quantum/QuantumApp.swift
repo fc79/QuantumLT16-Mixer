@@ -40,9 +40,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             fake = daemon
             settings.lastKnown = nil
             settings.findPorts = { daemon.ports }
-            settings.isCardPresent = { true }
+            settings.watchCard = daemon.cable.watch
             settings.isServiceInstalled = { true }
             found = { _ in }
+        }
+        // QUANTUM_FAKE=unplugged: no card at all, to measure what the app uses then.
+        let unplugged = FakeCable()
+        if ProcessInfo.processInfo.environment["QUANTUM_FAKE"] == "unplugged" {
+            unplugged.setPlugged(false)
+            settings.watchCard = unplugged.watch
         }
         #endif
         NSApp.mainMenu = AppMenu.make()
@@ -51,9 +57,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem = StatusItemController(model: model)
         model.start()
         #if DEBUG
-        if CommandLine.arguments.contains("--check-mixer"), fake != nil, let statusItem { MixerCheck(model: model.mixer, item: statusItem).run() }
-        if CommandLine.arguments.contains("--mixer") { statusItem?.open() }
+        if CommandLine.arguments.contains("--check-mixer"), fake != nil, let statusItem { MixerCheck(model: model.mixer, item: statusItem, cable: fake!.cable).run() }
+        if CommandLine.arguments.contains("--mixer") { statusItem?.openAnyway() }
         #endif
+    }
+
+    /// Opened again from the Finder: the only way in without the card, when there
+    /// is no icon.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        statusItem?.openAnyway()
+        return false
     }
 
     func applicationWillTerminate(_ notification: Notification) {

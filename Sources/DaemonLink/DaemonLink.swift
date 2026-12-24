@@ -1,7 +1,8 @@
 // The link to ucdaemon: finds it, reads the state, follows the changes and
 // reconnects by itself. It writes only when `set` is called, never at launch.
 //
-// Everything runs on one serial queue; events are delivered on it.
+// Everything runs on one serial queue; events are delivered on it. Without the
+// card nothing runs at all: macOS tells when it is plugged in.
 //
 // Meters use a second connection, open only while they are wanted: the daemon
 // sends about 350 packets a second for as long as the connection lives.
@@ -36,7 +37,9 @@ public struct LinkSettings: Sendable {
     public var findPorts: @Sendable () -> [UInt16] = { Mac.daemonPorts() }
     /// Tried first: skips the search when the daemon has not restarted.
     public var lastKnown: Endpoint?
-    public var isCardPresent: @Sendable () -> Bool = { Mac.isCardPresent() }
+    /// Says on the queue whether the card is plugged in: at once, then at every
+    /// change, for as long as the result lives.
+    public var watchCard: @Sendable (DispatchQueue, @escaping @Sendable (Bool) -> Void) -> AnyObject = { CardWatcher(on: $0, changed: $1) }
     public var isServiceInstalled: @Sendable () -> Bool = { Mac.isServiceInstalled() }
     /// Pace of keep-alives and checks.
     public var tick: TimeInterval = 1
@@ -57,6 +60,8 @@ public final class DaemonLink: @unchecked Sendable {
     private let log = Logger(subsystem: "com.federicociapi.Quantum", category: "link")
 
     // Confined to `queue`.
+    private var cardWatcher: AnyObject?
+    /// Runs only with the card plugged in.
     private var timer: DispatchSourceTimer?
     private var status: LinkStatus?
     private var search: SocketChannel?
@@ -85,18 +90,32 @@ public final class DaemonLink: @unchecked Sendable {
 
     public func start() {
         queue.async { [self] in
-            guard timer == nil else { return }
-            let timer = DispatchSource.makeTimerSource(queue: queue)
-            timer.schedule(deadline: .now(), repeating: settings.tick, leeway: .milliseconds(100))
-            timer.setEventHandler { [weak self] in self?.tick() }
-            timer.resume()
-            self.timer = timer
+            guard cardWatcher == nil else { return }
+            cardWatcher = settings.watchCard(queue) { [weak self] in self?.cardChanged(isPresent: $0) }
         }
+    }
+
+    private func cardChanged(isPresent: Bool) {
+        guard isPresent else {
+            timer?.cancel()
+            timer = nil
+            disconnect()
+            ticksSearching = 0
+            return report(.cardNotConnected)
+        }
+        guard timer == nil else { return }
+        if status == .cardNotConnected { report(.searching) }
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now(), repeating: settings.tick, leeway: .milliseconds(100))
+        timer.setEventHandler { [weak self] in self?.tick() }
+        timer.resume()
+        self.timer = timer
     }
 
     /// Returns once the daemon has been told.
     public func stop() {
         queue.sync {
+            cardWatcher = nil
             timer?.cancel()
             timer = nil
             disconnect()
@@ -184,11 +203,6 @@ public final class DaemonLink: @unchecked Sendable {
     // MARK: Finding the daemon
 
     private func tick() {
-        guard settings.isCardPresent() else {
-            disconnect()
-            return report(.cardNotConnected)
-        }
-        if status == .cardNotConnected { report(.searching) }
         if let endpoint, let control, status == .connected {
             guard send(.keepAlive, on: control, to: endpoint) else { return lostConnection() }
             if let meterControl, !send(.keepAlive, on: meterControl, to: endpoint) { closeMeters() }

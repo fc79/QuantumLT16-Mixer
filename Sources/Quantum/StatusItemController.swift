@@ -1,5 +1,8 @@
 // The menu bar icon and the popover with the mixer, the only screen of the app.
-// It stays open while other apps are used: only the icon and Esc close it.
+// The icon is there only while the card is plugged in.
+//
+// Every close of the popover is decided here, as in RoomEQ: on macOS 26 AppKit's
+// own `.transient` behaviour fights with the click on the icon.
 
 import AppKit
 import Observation
@@ -13,7 +16,9 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
     private let screen = MixerScreen()
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let popover = NSPopover()
-    private var escape: Any?
+    private var monitors: [Any] = []
+    /// Opened from the Finder without the card: the icon stays until it closes.
+    private var isForced = false
     /// As asked by the mixer; the screen may allow less.
     private var size = CGSize(width: 940, height: 427)
 
@@ -39,9 +44,12 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         popover.contentSize = size
         popover.behavior = .applicationDefined
         popover.delegate = self
+        // Until the card is found; also, macOS remembers it from the last time.
+        statusItem.isVisible = false
         statusItem.button?.target = self
         statusItem.button?.action = #selector(toggle)
         observeIcon()
+        observeCard()
         let center = NotificationCenter.default
         // Activation can arrive after the popover is shown.
         center.addObserver(self, selector: #selector(makePanelKey), name: NSApplication.didBecomeActiveNotification, object: nil)
@@ -57,6 +65,20 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         } onChange: { [weak self] in
             Task { @MainActor in self?.observeIcon() }
         }
+    }
+
+    private func observeCard() {
+        withObservationTracking {
+            showIcon(ifCard: model.isCardPresent)
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.observeCard() }
+        }
+    }
+
+    private func showIcon(ifCard isPresent: Bool) {
+        if !isPresent && !isForced { popover.close() }
+        let isVisible = isPresent || isForced
+        if statusItem.isVisible != isVisible { statusItem.isVisible = isVisible }
     }
 
     // MARK: Popover
@@ -76,11 +98,19 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         makePanelKey()
         button.highlight(true)
-        installEscape()
+        installMonitors()
         DispatchQueue.main.async { [weak self] in self?.makePanelKey() }
     }
 
     func close() { popover.close() }
+
+    /// Also without the card: to read why, or to quit.
+    func openAnyway() {
+        isForced = true
+        showIcon(ifCard: model.isCardPresent)
+        // The icon needs a moment to take its place.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in self?.open() }
+    }
 
     /// As wide as the open groups, within the screen: past that they scroll.
     @objc private func fit() {
@@ -107,15 +137,21 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         screen.showsSettings = false
         model.setVisible(false)
         statusItem.button?.highlight(false)
-        escape.map(NSEvent.removeMonitor)
-        escape = nil
+        monitors.forEach(NSEvent.removeMonitor)
+        monitors = []
+        isForced = false
+        showIcon(ifCard: model.isCardPresent)
     }
 
     /// Esc closes the settings, or answers a question, or closes the mixer. A
     /// name or a value being typed takes it by itself.
-    private func installEscape() {
-        guard escape == nil else { return }
-        escape = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+    private func installMonitors() {
+        guard monitors.isEmpty else { return }
+        // Clicks in other apps.
+        let outside = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) {
+            [weak self] _ in Task { @MainActor in self?.popover.close() }
+        }
+        let escape = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             nonisolated(unsafe) let event = event
             let swallow = MainActor.assumeIsolated {
                 guard let self, event.keyCode == 53 else { return false }
@@ -127,10 +163,12 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
             }
             return swallow ? nil : event
         }
+        monitors = [outside, escape].compactMap { $0 }
     }
 
     #if DEBUG
     var isAsking: Bool { model.question != nil }
+    var isIconVisible: Bool { statusItem.isVisible }
 
     /// What VoiceOver finds in the mixer. SwiftUI's elements answer the
     /// messages of NSAccessibility without declaring the protocol.
@@ -151,7 +189,7 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
     #endif
 }
 
-/// The first click after using another app already moves a control.
+/// The first click moves a control even if the app is not active yet.
 private final class MixerHost: NSHostingView<MixerView> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }

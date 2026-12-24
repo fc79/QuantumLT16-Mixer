@@ -59,7 +59,8 @@ enum Snapshots {
         prepare(daemon)
         var settings = LinkSettings()
         settings.findPorts = { daemon.ports }
-        settings.isCardPresent = { hasCard }
+        settings.watchCard = daemon.cable.watch
+        daemon.cable.setPlugged(hasCard)
         settings.isServiceInstalled = { true }
         settings.confirmTimeout = 0.2
         let model = OutputModel(settings: settings)

@@ -4,6 +4,7 @@
 
 #if DEBUG
 import AppKit
+import FakeDaemon
 import OutputModel
 import UCNetCore
 
@@ -11,6 +12,7 @@ import UCNetCore
 struct MixerCheck {
     let model: MixerModel
     let item: StatusItemController
+    let cable: FakeCable
 
     /// How the mixer starts here; what was saved comes back at the end.
     private static let start = [MixerSetting.inputsOpen: true, MixerSetting.usbOpen: false, MixerSetting.outputsOpen: true, MixerSetting.showSends: true]
@@ -98,6 +100,19 @@ struct MixerCheck {
         item.open()
         await pause(1)
 
+        cable.setPlugged(false)
+        await pause(1)
+        print("cable out, mixer and icon gone:", !window.isVisible && !item.isIconVisible)
+        item.openAnyway()
+        await pause(1)
+        print("opened from the Finder:", window.isVisible && item.isIconVisible)
+        await escape()
+        print("closed, icon gone:", !window.isVisible && !item.isIconVisible)
+        cable.setPlugged(true)
+        await pause(1.5)
+        print("cable in, icon back:", item.isIconVisible, "connected:", model.isConnected)
+        item.open()
+        await pause(1)
         if CommandLine.arguments.contains("--no-cpu") { return }
         model.setVisible(true)  // also with a locked screen
         let used = await cpu(6)
