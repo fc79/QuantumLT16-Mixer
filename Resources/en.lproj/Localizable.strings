@@ -76,7 +76,6 @@
 "Azzurro" = "Light blue";
 "Blu" = "Blue";
 "Chiudi" = "Close";
-"Clic: cambia nome, icona e colore" = "Click: change name, icon and color";
 "Clic: scrivi il valore" = "Click: type the value";
 "Colora i canali" = "Colorize channels";
 "Colore" = "Color";
@@ -91,7 +90,6 @@
 "Fa sentire solo i canali in solo" = "Only the soloed channels are heard";
 "Fader" = "Fader";
 "Finestra" = "Window";
-"I fader blu regolano quello che senti dalle casse." = "The blue faders set what you hear in the speakers.";
 "I fader regolano:" = "Faders set:";
 "Icona" = "Icon";
 "Il primo è quello che senti dalle casse. Gli altri: quanto di ogni ingresso va a quell'uscita" = "The first is what you hear in the speakers. The others: how much of each input goes to that output";
