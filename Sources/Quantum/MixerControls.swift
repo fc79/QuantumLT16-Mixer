@@ -180,17 +180,25 @@ struct ValueButton: View {
 }
 
 /// A popover does not always take the keyboard by itself: what is typed would
-/// go to the window behind.
+/// go to the mixer behind.
 struct TakesKeyboard: NSViewRepresentable {
-    let done: () -> Void
+    var done: () -> Void = {}
+    /// Where no text field answers to Esc.
+    var escape: (() -> Void)?
 
     final class Anchor: NSView {
         var done: () -> Void = {}
+        var escape: (() -> Void)?
+        override var acceptsFirstResponder: Bool { escape != nil }
+        override func keyDown(with event: NSEvent) {
+            if event.keyCode == 53, let escape { escape() } else { super.keyDown(with: event) }
+        }
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             DispatchQueue.main.async { [weak self] in
                 guard let self, let window = self.window else { return }
                 window.makeKey()
+                if self.escape != nil { window.makeFirstResponder(self) }
                 self.done()
             }
         }
@@ -199,6 +207,7 @@ struct TakesKeyboard: NSViewRepresentable {
     func makeNSView(context: Context) -> Anchor {
         let view = Anchor()
         view.done = done
+        view.escape = escape
         return view
     }
     func updateNSView(_ view: Anchor, context: Context) {}

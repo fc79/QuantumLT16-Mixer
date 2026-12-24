@@ -10,47 +10,23 @@
 "Uscita: attiva in mono" = "Output: on, in mono";
 "Uscita: attiva, mixer spento" = "Output: on, mixer off";
 "Uscita: in muto" = "Output: muted";
-"Controlla il cavo USB e che la scheda sia accesa. L'app si ricollega da sola." = "Check the USB cable and that the interface is on. The panel reconnects by itself.";
+"Controlla il cavo USB e che la scheda sia accesa. L'app si ricollega da sola." = "Check the USB cable and that the interface is on. The app reconnects by itself.";
 "Installalo dal sito PreSonus: l'app usa il suo servizio per parlare con la scheda." = "Install it from the PreSonus website: the app uses its service to talk to the interface.";
 "Senza il servizio l'app non può parlare con la scheda. Riprova; se non basta, riavvia il Mac." = "Without the service the app cannot talk to the interface. Try again; if that does not help, restart the Mac.";
 "Il servizio PreSonus risponde in un modo che l'app non conosce, forse dopo un aggiornamento. Per sicurezza l'app non invia comandi." = "The PreSonus service answers in a way the app does not know, perhaps after an update. To be safe, the app sends no commands.";
 "La scheda non ha confermato" = "The interface did not confirm";
 "Riprova" = "Try again";
-"Il muto è rimasto acceso." = "Mute is still on.";
-"Il muto è rimasto spento." = "Mute is still off.";
-"Il mono è rimasto acceso." = "Mono is still on.";
-"Il mono è rimasto spento." = "Mono is still off.";
-"Il mixer è rimasto acceso." = "The mixer is still on.";
-"Il mixer è rimasto spento." = "The mixer is still off.";
-"Il fader non è arrivato dove volevi." = "The fader did not get where you wanted.";
 
 "Muto" = "Mute";
 "Mono" = "Mono";
 "Acceso" = "On";
 "Spento" = "Off";
-"Non agisce" = "No effect";
-"—" = "—";
-"A mixer spento muto, mono e fader non agiscono." = "With the mixer off, mute, mono and fader have no effect.";
 
-"Fader principale" = "Main fader";
-"Trascina. Doppio clic: torna a 0 dB" = "Drag. Double-click: back to 0 dB";
-"Doppio clic: torna a 0 dB" = "Double-click: back to 0 dB";
 "Torna a 0 dB" = "Back to 0 dB";
-"Al valore standard" = "At the default value";
-"sconosciuto" = "unknown";
-"Picco in uscita" = "Output peak";
 "Picco %@" = "Peak %@";
 "silenzio" = "silence";
-"Nessun clip" = "No clipping";
-"CLIP: azzera" = "CLIP: reset";
-"Azzera l'avviso" = "Clear the warning";
 
 "Mixer" = "Mixer";
-"Stato sconosciuto" = "Unknown state";
-"Spento: il Mac va dritto alle casse" = "Off: the Mac goes straight to the speakers";
-"Acceso. Ingressi chiusi" = "On. Inputs closed";
-"Acceso. 1 ingresso aperto: si sente nelle casse" = "On. 1 input is open and heard in the speakers";
-"Acceso. %lld ingressi aperti: si sentono nelle casse" = "On. %lld inputs are open and heard in the speakers";
 "Spegnere il mixer?" = "Turn the mixer off?";
 "Spegni il mixer" = "Turn the mixer off";
 "Annulla" = "Cancel";
@@ -62,24 +38,21 @@
 "Manca il tuo permesso nelle Impostazioni di Sistema." = "Your permission is missing in System Settings.";
 "Apri Impostazioni" = "Open Settings";
 "macOS non ha accettato la modifica. Riprova." = "macOS did not accept the change. Try again.";
-"Esci" = "Quit";
 
-/* Mixer window */
+"Impostazioni" = "Settings";
+
+/* Mixer */
 "%@: nome, icona e colore" = "%@: name, icon and color";
 "%@: trascina. Doppio clic: %@" = "%@: drag. Double-click: %@";
 "Altro colore" = "Other color";
 "Ampiezza" = "Width";
 "Annulla l'ultimo incolla" = "Undo the last paste";
-"Apri il mixer: ingressi e uscite" = "Open the mixer: inputs and outputs";
 "Arancione" = "Orange";
-"Aspetto del mixer" = "Mixer appearance";
 "Azzurro" = "Light blue";
 "Blu" = "Blue";
-"Chiudi" = "Close";
 "Clic: scrivi il valore" = "Click: type the value";
 "Colora i canali" = "Colorize channels";
 "Colore" = "Color";
-"Contrai" = "Minimize";
 "Copia" = "Copy";
 "Copia i livelli di %@" = "Copy the levels of %@";
 "Copia i livelli di tutti gli ingressi da un mix a un altro" = "Copies the levels of all the inputs from one mix to another";
@@ -89,7 +62,6 @@
 "Esci da Quantum" = "Quit Quantum";
 "Fa sentire solo i canali in solo" = "Only the soloed channels are heard";
 "Fader" = "Fader";
-"Finestra" = "Window";
 "I fader regolano:" = "Faders set:";
 "Icona" = "Icon";
 "Il primo è quello che senti dalle casse. Gli altri: quanto di ogni ingresso va a quell'uscita" = "The first is what you hear in the speakers. The others: how much of each input goes to that output";
@@ -105,12 +77,10 @@
 "Mixer spento: la scheda ignora questi comandi. Il Mac va dritto alle casse." = "Mixer off: the card ignores these controls. The Mac goes straight to the speakers.";
 "Modifica" = "Edit";
 "Mostra il Loopback" = "Show Loopback";
-"Nascondi Quantum" = "Hide Quantum";
 "Nessuna" = "None";
 "Nessuno" = "None";
 "Nome" = "Name";
 "Pan" = "Pan";
-"Quantum: mixer" = "Quantum: mixer";
 "Questo canale non è attivo alla frequenza di campionamento attuale" = "This channel is not available at the current sample rate";
 "Rinomina" = "Rename";
 "Rosa" = "Pink";

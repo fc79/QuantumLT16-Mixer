@@ -1,5 +1,5 @@
 // "Open at login". macOS owns the setting (it can be changed in System
-// Settings too), so its state is read again every time the panel opens.
+// Settings too), so its state is read again every time the mixer opens.
 
 import Foundation
 import Observation

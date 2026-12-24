@@ -1,4 +1,4 @@
-// Debug only: `QUANTUM_FAKE=1 Quantum --check-mixer` uses the mixer window with
+// Debug only: `QUANTUM_FAKE=1 Quantum --check-mixer` uses the mixer with
 // real mouse and keyboard events against the fake card, prints what happens
 // and quits.
 
@@ -12,7 +12,7 @@ struct MixerCheck {
     let model: MixerModel
     let item: StatusItemController
 
-    /// How the window starts here; what was saved comes back at the end.
+    /// How the mixer starts here; what was saved comes back at the end.
     private static let start = [MixerSetting.inputsOpen: true, MixerSetting.usbOpen: false, MixerSetting.outputsOpen: true, MixerSetting.showSends: true]
 
     func run() {
@@ -27,10 +27,10 @@ struct MixerCheck {
 
     private func check() async {
         await pause(1.5)
-        item.openMixer()
+        item.open()
         NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: NSNumber(true), with: "AXEnhancedUserInterface")
         await pause(1)
-        guard let window = item.mixerWindow.window, let view = window.contentView else { return print("no window") }
+        guard let window = item.panelWindow, let view = window.contentView else { return print("no popover") }
         print("window:", window.frame.size, "key:", window.isKeyWindow, "visible:", window.occlusionState.contains(.visible))
         _ = view.accessibilityChildren()
         await pause(0.5)
@@ -49,10 +49,6 @@ struct MixerCheck {
         await click("In 3, Solo")
         print("solo:", model[.line(3)].isOn(.solo), "strips still:", before == frame("In 3, Muto"))
         model.clearSolo()
-        // From the least height, where growing twice would show.
-        var least = window.frame
-        least.size.height = window.frameRect(forContentRect: NSRect(origin: .zero, size: window.contentMinSize)).height
-        window.setFrame(least, display: true)
         let wide = window.frame
         await click("USB")
         print("USB opened, wider by:", window.frame.width - wide.width, "from", wide, "to", window.frame)
@@ -72,8 +68,8 @@ struct MixerCheck {
         await click("In 5: nome, icona e colore")
         await click("Coppia stereo con In 6")
         await pause(1.5)
-        for popover in NSApp.windows where popover.className.contains("Popover") { popover.close() }
-        await pause(0.5)
+        await escape()
+        print("editor closed by Esc:", inner == nil, "mixer still open:", window.isVisible)
         print("5 and 6 linked:", model.inputStrips.contains { $0.number == 5 && $0.isLinked })
         await click("Scrivi il valore: In 2, Fader")
         await type("-6\r")
@@ -85,17 +81,43 @@ struct MixerCheck {
         await type("Voce\r")
         await pause(0.4)
         print("renamed:", model[.line(1)].name)
-        await click("In 7, Pan")
-        window.makeFirstResponder(nil)
+        if inner != nil { await escape() }
+        await click("Impostazioni")
+        print("settings:", inner?.frame.size ?? .zero, "quit is there:", frame("Esci da Quantum") != nil)
+        await escape()
+        print("closed by Esc:", inner == nil, "mixer still open:", window.isVisible)
+        await click("Out 3/4, Muto")
+        await click("Main L/R, Muto")
+        await click("Mixer")
+        print("question:", item.isAsking)
+        await escape()
+        print("Esc answers no:", !item.isAsking && window.isVisible && model.isMixerOn)
+        await click("Main L/R, Muto")
+        await escape()
+        print("Esc closes the mixer:", !window.isVisible)
+        item.open()
+        await pause(1)
 
         if CommandLine.arguments.contains("--no-cpu") { return }
-        model.setVisible(true, for: .window)  // also with a locked screen
+        model.setVisible(true)  // also with a locked screen
         let used = await cpu(6)
-        print(String(format: "CPU with the window open: %.1f%%", used))
-        window.orderOut(nil)
-        await pause(1)
-        let hidden = await cpu(3)
-        print(String(format: "CPU with the window hidden: %.1f%%", hidden))
+        print(String(format: "CPU with the mixer open: %.1f%%", used))
+        item.close()
+        await pause(2)
+        let hidden = await cpu(5)
+        print(String(format: "CPU with the mixer closed: %.1f%%", hidden))
+    }
+
+    /// A name, a value or the settings, open above the mixer.
+    private var inner: NSWindow? { NSApp.windows.last { $0.isVisible && $0.className.contains("Popover") && $0 !== item.panelWindow } }
+
+    private func escape() async {
+        guard let window = inner ?? item.panelWindow, let event = NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber, context: nil, characters: "\u{1B}", charactersIgnoringModifiers: "\u{1B}",
+            isARepeat: false, keyCode: 53) else { return }
+        NSApp.postEvent(event, atStart: false)
+        await pause(0.7)
     }
 
     private func pause(_ seconds: Double) async { try? await Task.sleep(for: .seconds(seconds)) }
@@ -116,9 +138,9 @@ struct MixerCheck {
 
     /// On screen, from the accessibility tree.
     private func frame(_ label: String) -> NSRect? {
-        guard let view = item.mixerWindow.window?.contentView else { return nil }
+        guard let view = item.panelWindow?.contentView else { return nil }
         // A popover first: it is in front.
-        var queue: [NSObject] = NSApp.windows.filter { $0.isVisible && $0.className.contains("Popover") }.compactMap(\.contentView) + [view]
+        var queue: [NSObject] = [inner?.contentView, view].compactMap { $0 }
         while !queue.isEmpty {
             let element = queue.removeFirst()
             func read(_ name: String) -> Any? { element.responds(to: NSSelectorFromString(name)) ? element.value(forKey: name) : nil }
@@ -130,8 +152,8 @@ struct MixerCheck {
     }
 
     private func mouse(_ type: NSEvent.EventType, _ point: NSPoint, clicks: Int = 1) async {
-        let popover = NSApp.windows.last { $0.isVisible && $0.className.contains("Popover") && $0.frame.contains(point) }
-        guard let window = popover ?? item.mixerWindow.window, let event = NSEvent.mouseEvent(
+        let inner = inner.flatMap { $0.frame.contains(point) ? $0 : nil }
+        guard let window = inner ?? item.panelWindow, let event = NSEvent.mouseEvent(
             with: type, location: window.convertPoint(fromScreen: point), modifierFlags: [],
             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
             eventNumber: 0, clickCount: clicks, pressure: 1) else { return }
@@ -159,8 +181,7 @@ struct MixerCheck {
     /// Replaces what is in the focused field.
     private func type(_ text: String) async {
         // The popover, or with a locked screen nothing would be the key window.
-        let popover = NSApp.windows.last { $0.isVisible && $0.className.contains("Popover") }
-        guard let window = popover ?? NSApp.keyWindow else { return print("no window to type in") }
+        guard let window = inner ?? NSApp.keyWindow else { return print("no window to type in") }
         print("typing in:", window.className, "key:", window.isKeyWindow, window.firstResponder?.className ?? "nothing")
         window.firstResponder?.tryToPerform(#selector(NSText.selectAll(_:)), with: nil)
         for character in text {

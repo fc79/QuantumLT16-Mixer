@@ -1,5 +1,5 @@
-// The main output as the panel shows it: a view of the mixer model, plus the
-// question asked before turning the mixer off.
+// The main output as the icon shows it, and the question asked before turning
+// the mixer off.
 
 import DaemonLink
 import Foundation
@@ -30,7 +30,6 @@ public final class OutputModel {
 
     public func start() { mixer.start() }
     public func stop() { mixer.stop() }
-    public func reconnect() { mixer.reconnect() }
 
     // MARK: State
 
@@ -38,29 +37,14 @@ public final class OutputModel {
 
     public var status: LinkStatus { mixer.status }
     public var isConnected: Bool { mixer.isConnected }
-    /// The control of the panel whose last change the card did not confirm.
-    public var failure: Control? {
-        mixer.failure.flatMap { [.volume, .mute, .mono, .mixer].contains($0) ? $0 : nil }
-    }
-    public var meter: Meter { mixer.panelMeter }
 
     /// What is heard: with the mixer off the card keeps mute, mono and fader
     /// but applies none of them.
     public var isMuted: Bool { isMixerOn && main.isOn(.mute) }
     public var isMono: Bool { isMixerOn && main.isOn(.mono) }
     public var isMixerOn: Bool { mixer.isMixerOn }
-    public var canControlOutput: Bool { mixer.canControl }
-    /// Confirmed, in dB.
-    public var decibels: Double { main.decibels(.volume) }
-    public var isAtUnity: Bool { abs(decibels) < 0.05 }
-    /// Where to draw the fader, 0...1.
-    public var faderPosition: Float { main.position(.volume) }
-
-    /// Inputs heard directly in the speakers when the mixer is on.
-    public var openInputs: Int {
-        guard isConnected else { return 0 }
-        return (1...16).count { !mixer[.line($0)].isOn(.mute) && mixer[.line($0)].value(.volume) > 0 }
-    }
+    /// The main fader, confirmed, in dB.
+    var decibels: Double { main.decibels(.volume) }
 
     public var look: Look {
         if !isConnected { return .notConnected }
@@ -69,9 +53,6 @@ public final class OutputModel {
     }
 
     // MARK: Commands
-
-    public func toggleMute() { mixer.toggle(.main, .mute) }
-    public func toggleMono() { mixer.toggle(.main, .mono) }
 
     /// Turns the mixer on, or off; before turning it off it may set `question`.
     public func toggleMixer() {
@@ -89,25 +70,9 @@ public final class OutputModel {
         if yes { mixer.setMixer(on: false) }
     }
 
-    public func retryLast() { mixer.retryLast() }
-
-    // MARK: Fader
-
-    public func dragFader(to position: Float) { mixer.drag(.main, .volume, to: position) }
-    public func endDrag() { mixer.endDrag(.main, .volume) }
-    public func nudgeFader(by step: Double) { mixer.nudge(.main, .volume, by: step) }
-    /// Back to 0 dB. Upwards it takes a second.
-    public func returnToUnity() { if !isAtUnity { mixer.reset(.main, .volume) } }
-    /// Stops the return to 0 dB where it is.
-    public func holdFader() { mixer.hold(.main, .volume) }
-
-    // MARK: Meter
-
-    /// The meter runs only while somebody can see it.
-    public func setPanelVisible(_ visible: Bool) {
-        mixer.setVisible(visible, for: .panel)
+    /// The meters run only while somebody can see them.
+    public func setVisible(_ visible: Bool) {
+        mixer.setVisible(visible)
         if !visible { question = nil }
     }
-
-    public func clearClip() { mixer.clearPanelClip() }
 }

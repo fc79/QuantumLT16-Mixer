@@ -1,4 +1,4 @@
-// Debug only: `Quantum --snapshots <folder>` draws the panel in its main states
+// Debug only: `Quantum --snapshots <folder>` draws the mixer in its main states
 // against the fake daemon, without showing windows or touching the card.
 
 #if DEBUG
@@ -17,16 +17,7 @@ enum Snapshots {
     static func write(to folder: URL) {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         _ = NSApplication.shared
-        let mute = Control.mute.rawValue, mono = Control.mono.rawValue
-        let mixer = Control.mixer.rawValue, volume = Control.volume.rawValue
-        shot("normal", folder)
-        shot("dark-muted", folder, dark: true) { $0.change(mute, to: 1) }
-        shot("dark-fader-down", folder, dark: true) { $0.change(volume, to: 0.45); $0.change(mono, to: 1) }
-        shot("clip", folder, login: .needsApproval) { $0.change(volume, to: 1) }
-        shot("panel-mixer-off", folder, login: .notInstalled) { $0.change(mixer, to: 0) }
-        shot("question", folder, prepare: { $0.change(mute, to: 1) }, act: { $0.toggleMixer() })
-        shot("not-confirmed", folder, prepare: { $0.setConfirms(false) }, act: { $0.toggleMono() })
-        shot("no-card", folder, hasCard: false)
+        let mute = Control.mute.rawValue, mixer = Control.mixer.rawValue
         icons(folder)
         let changes: (FakeDaemon) -> Void = {
             $0.change("line/ch2/mute", to: 1)
@@ -35,28 +26,28 @@ enum Snapshots {
             $0.change("line/ch4/volume", to: 0.45)
         }
         let name: (OutputModel) -> Void = {
-            $0.mixer.setVisible(true, for: .window)
             $0.mixer.rename(.line(1), to: "Chitarra di Marta")
             $0.mixer.setColor(.main, to: 0xFF2A2AFF)
             $0.mixer.setIcon(.output(1), to: "other/headphones")
         }
         let (inputs, usb, outputs) = (MixerSetting.inputsOpen, MixerSetting.usbOpen, MixerSetting.outputsOpen)
         let solo: (FakeDaemon) -> Void = { changes($0); $0.change("line/ch3/solo", to: 1); $0.change("line/ch1/clip", to: 1) }
-        shot("mixer", folder, mixerHeight: 420, prepare: changes, act: name)
-        shot("mixer-all", folder, mixerHeight: 420, settings: [usb: true, outputs: true], prepare: solo, act: name)
-        shot("mixer-dark-sends", folder, dark: true, mixerHeight: 420, settings: [outputs: true, MixerSetting.showSends: true],
+        shot("mixer", folder, prepare: changes, act: name)
+        shot("mixer-all", folder, settings: [usb: true, outputs: true], prepare: solo, act: name)
+        shot("mixer-dark-sends", folder, dark: true, settings: [outputs: true, MixerSetting.showSends: true],
              prepare: changes, act: { name($0); $0.mixer.faderMix = .output(1) })
-        shot("mixer-usb", folder, mixerHeight: 420, settings: [inputs: false, usb: true], prepare: solo, act: name)
-        shot("mixer-closed", folder, dark: true, mixerHeight: 420, settings: [inputs: false], prepare: changes, act: name)
-        shot("mixer-off", folder, dark: true, mixerHeight: 420, prepare: { $0.change(mixer, to: 0) }, act: name)
-        shot("mixer-question", folder, mixerHeight: 420, settings: [inputs: false], prepare: { $0.change(mute, to: 1) }, act: { $0.toggleMixer() })
-        shot("mixer-no-card", folder, hasCard: false, mixerHeight: 420)
+        shot("mixer-usb", folder, settings: [inputs: false, usb: true], prepare: solo, act: name)
+        shot("mixer-closed", folder, dark: true, settings: [inputs: false], prepare: changes, act: name)
+        shot("mixer-off", folder, dark: true, prepare: { $0.change(mixer, to: 0) }, act: name)
+        shot("mixer-question", folder, settings: [inputs: false], prepare: { $0.change(mute, to: 1) }, act: { $0.toggleMixer() })
+        shot("mixer-no-card", folder, hasCard: false)
+        shot("mixer-not-confirmed", folder, prepare: { $0.setConfirms(false) }, act: { $0.mixer.toggle(.main, .mono) })
         shot("editor", folder, act: name) { AnyView(ChannelEditor(model: $0.mixer, channel: .line(1), close: {})) }
     }
 
     private static func shot(
-        _ name: String, _ folder: URL, dark: Bool = false, hasCard: Bool = true, login: LoginItem.State = .on,
-        mixerHeight: CGFloat? = nil, settings shown: [String: Any] = [:], prepare: (FakeDaemon) -> Void = { _ in }, act: (OutputModel) -> Void = { _ in },
+        _ name: String, _ folder: URL, dark: Bool = false, hasCard: Bool = true,
+        settings shown: [String: Any] = [:], prepare: (FakeDaemon) -> Void = { _ in }, act: (OutputModel) -> Void = { _ in },
         view: ((OutputModel) -> AnyView)? = nil
     ) {
         if let filter = Self.filter, !name.contains(filter) { return }
@@ -72,9 +63,9 @@ enum Snapshots {
         settings.confirmTimeout = 0.2
         let model = OutputModel(settings: settings)
         model.start()
-        model.setPanelVisible(true)
-        var width: CGFloat = 0
-        let content = view?(model) ?? (mixerHeight == nil ? AnyView(PanelView(model: model, login: LoginItem(showing: login))) : AnyView(MixerView(output: model) { width = $0.width }))
+        model.setVisible(true)
+        var size: CGSize?
+        let content = view?(model) ?? AnyView(MixerView(output: model, login: LoginItem(showing: .on)) { size = $0 })
         let host = NSHostingView(rootView: content.background(Color(nsColor: .windowBackgroundColor)))
         let window = NSWindow(contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: false)
         window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
@@ -82,14 +73,14 @@ enum Snapshots {
         wait(1)
         act(model)
         wait(0.6)
-        host.setFrameSize(mixerHeight.map { NSSize(width: width, height: max($0, host.fittingSize.height)) } ?? host.fittingSize)
+        host.setFrameSize(size ?? host.fittingSize)
         host.layoutSubtreeIfNeeded()
         wait(0.1)
         if let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
             host.cacheDisplay(in: host.bounds, to: bitmap)
             save(bitmap, name, folder)
         }
-        model.setPanelVisible(false)
+        model.setVisible(false)
         model.stop()
         daemon.stop()
     }

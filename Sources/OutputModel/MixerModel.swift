@@ -58,7 +58,7 @@ public final class MixerChannel: Identifiable {
     }
 }
 
-/// One strip of the window: an input, or two linked in stereo.
+/// One strip of the mixer: an input, or two linked in stereo.
 public struct InputStrip: Identifiable, Equatable, Sendable {
     /// 1...26, odd when linked.
     public let number: Int
@@ -76,8 +76,6 @@ public struct InputStrip: Identifiable, Equatable, Sendable {
 @MainActor
 @Observable
 public final class MixerModel {
-    public enum Viewer: Sendable { case panel, window }
-
     public private(set) var status = LinkStatus.searching
     public private(set) var isMixerOn = false
     /// The control whose last change the card did not confirm.
@@ -87,8 +85,6 @@ public final class MixerModel {
     public private(set) var copiedMix: (from: Channel, levels: [Int: Float])?
     /// The levels before the last paste.
     private var beforePaste: [Control: Float]?
-    /// For the panel, which has its own way of drawing it.
-    private(set) var panelMeter = Meter()
     @ObservationIgnored public var meterStyle = Meter.Style()
 
     private let channels: [Channel: MixerChannel]
@@ -103,7 +99,6 @@ public final class MixerModel {
     /// Pairs being split here, until the card confirms.
     @ObservationIgnored private var splitting: Set<Channel> = []
     @ObservationIgnored private var senders: [Control: Task<Void, Never>] = [:]
-    @ObservationIgnored private var viewers: Set<Viewer> = []
     @ObservationIgnored private var meterViews: [MeterView] = []
     @ObservationIgnored private var meterTimer: Timer?
     @ObservationIgnored var changed: (_ path: String?) -> Void = { _ in }
@@ -507,13 +502,12 @@ public final class MixerModel {
     // MARK: Meters
 
     /// The meters run only while somebody can see them.
-    public func setVisible(_ visible: Bool, for viewer: Viewer) {
-        if visible { viewers.insert(viewer) } else { viewers.remove(viewer) }
-        link.setMetersEnabled(!viewers.isEmpty)
-        guard viewers.isEmpty == (meterTimer != nil) else { return }
+    public func setVisible(_ visible: Bool) {
+        link.setMetersEnabled(visible)
+        guard visible != (meterTimer != nil) else { return }
         meterTimer?.invalidate()
         meterTimer = nil
-        guard !viewers.isEmpty else { return }
+        guard visible else { return }
         let timer = Timer(timeInterval: Self.frame, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.updateMeters() }
         }
@@ -524,8 +518,6 @@ public final class MixerModel {
     private func updateMeters() {
         let peaks = link.takePeaks()
         let now = ProcessInfo.processInfo.systemUptime
-        if viewers.contains(.panel) { panelMeter.update(peaks?.main, at: now) }
-        guard viewers.contains(.window) else { return }
         for channel in channels.values {
             let new: StereoPeaks? = switch channel.id {
             case .line(let n): peaks.map { StereoPeaks(left: $0.line(n), right: 0) }
@@ -553,8 +545,6 @@ public final class MixerModel {
         self[channel].meter.clearClip()
         self[channel].hasClipped = false
     }
-
-    func clearPanelClip() { panelMeter.clearClip() }
 }
 
 private extension String {

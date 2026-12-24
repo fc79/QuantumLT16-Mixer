@@ -42,9 +42,9 @@ struct MixerModelTests {
         #expect(model[.line(1)].label == "In 1" && model[.line(1)].name == "In 1" && model[.line(1)].icon == "guitars/electric")
         #expect(model[.line(1)].color == 0xFFF01F11 && model[.main].color == nil)
         #expect(model[.line(19)].value(.send1) == 0.735 && abs(model[.line(17)].decibels(.volume)) < 0.05)
-        model.setVisible(true, for: .window)
+        model.setVisible(true)
         #expect(await eventually { model[.line(17)].meter.peak != nil && model[.output(4)].meter.peak != nil })
-        model.setVisible(false, for: .window)
+        model.setVisible(false)
         #expect(daemon.received == [])
         model.stop()
     }
@@ -147,7 +147,7 @@ struct MixerModelTests {
     @Test func loudestOpenChannel() async {
         #expect(await eventually { model.isConnected })
         let inputs = (1...16).map(Channel.line)
-        model.setVisible(true, for: .window)
+        model.setVisible(true)
         #expect(await eventually { model.loudest(of: inputs) != nil })
         let first = model.loudest(of: inputs)?.channel
         // Muted, it no longer counts.
@@ -249,7 +249,7 @@ struct MixerModelTests {
 
     @Test func theCardSaysThatItClipped() async {
         #expect(await eventually { model.isConnected })
-        model.setVisible(true, for: .window)
+        model.setVisible(true)
         daemon.change("line/ch7/clip", to: 1)
         #expect(await eventually { model[.line(7)].hasClipped })
         model.clearClip(.line(7))

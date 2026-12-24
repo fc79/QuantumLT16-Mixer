@@ -38,19 +38,19 @@ struct OutputModelTests {
     @Test func startsWithoutWriting() async {
         #expect(model.look == .notConnected)
         #expect(await eventually { model.isConnected })
-        #expect(model.look == .stereo && model.isMixerOn && model.isAtUnity && model.openInputs == 16)
-        model.setPanelVisible(true)
-        #expect(await eventually { model.meter.peak != nil })
-        model.setPanelVisible(false)
+        #expect(model.look == .stereo && model.isMixerOn && (abs(model.decibels) < 0.05))
+        model.setVisible(true)
+        #expect(await eventually { model.mixer[.main].meter.peak != nil })
+        model.setVisible(false)
         #expect(daemon.received == [])
         model.stop()
     }
 
     @Test func muteAndMono() async {
         #expect(await eventually { model.isConnected })
-        model.toggleMono()
+        model.mixer.toggle(.main, .mono)
         #expect(await eventually { model.look == .mono })
-        model.toggleMute()
+        model.mixer.toggle(.main, .mute)
         #expect(await eventually { model.look == .muted })
         #expect(daemon.received == ["main/ch1/mono=1.0", "main/ch1/mute=1.0"])
         model.stop()
@@ -59,43 +59,43 @@ struct OutputModelTests {
     @Test func showsOnlyConfirmedValues() async {
         #expect(await eventually { model.isConnected })
         daemon.setConfirms(false)
-        model.toggleMute()
-        #expect(await eventually { model.failure == .mute })
+        model.mixer.toggle(.main, .mute)
+        #expect(await eventually { model.mixer.failure == .mute })
         #expect(!model.isMuted)
         daemon.setConfirms(true)
-        model.retryLast()
-        #expect(await eventually { model.isMuted && model.failure == nil })
+        model.mixer.retryLast()
+        #expect(await eventually { model.isMuted && model.mixer.failure == nil })
         model.stop()
     }
 
     @Test func anUnconfirmedFaderGoesBack() async {
         #expect(await eventually { model.isConnected })
         daemon.setConfirms(false)
-        model.dragFader(to: 0.3)
-        #expect(model.faderPosition == 0.3)
-        #expect(model.isAtUnity)  // the number does not follow
-        model.endDrag()
-        #expect(await eventually { model.failure == .volume && model.faderPosition == 0.735 })
+        model.mixer.drag(.main, .volume, to: 0.3)
+        #expect(model.mixer[.main].position(.volume) == 0.3)
+        #expect((abs(model.decibels) < 0.05))  // the number does not follow
+        model.mixer.endDrag(.main, .volume)
+        #expect(await eventually { model.mixer.failure == .volume && model.mixer[.main].position(.volume) == 0.735 })
         model.stop()
     }
 
     @Test func dragSendsTheLastPosition() async {
         #expect(await eventually { model.isConnected })
-        for i in 0...50 { model.dragFader(to: 0.7 - Float(i) / 100) }
-        model.endDrag()
+        for i in 0...50 { model.mixer.drag(.main, .volume, to: 0.7 - Float(i) / 100) }
+        model.mixer.endDrag(.main, .volume)
         #expect(await eventually { abs(model.decibels - FaderScale.decibels(at: 0.2)) < 0.01 })
         #expect(daemon.received.count <= 3)  // not 51
         for i in 0...40 {  // a slow drag, about 60 moves a second
-            model.dragFader(to: 0.2 + Float(i) / 100)
-            #expect(abs(model.faderPosition - 0.2 - Float(i) / 100) < 0.001)
+            model.mixer.drag(.main, .volume, to: 0.2 + Float(i) / 100)
+            #expect(abs(model.mixer[.main].position(.volume) - 0.2 - Float(i) / 100) < 0.001)
             try? await Task.sleep(for: .milliseconds(16))
         }
-        model.endDrag()
+        model.mixer.endDrag(.main, .volume)
         try? await Task.sleep(for: .milliseconds(400))
-        #expect(model.failure == nil && abs(model.faderPosition - 0.6) < 0.001)
+        #expect(model.mixer.failure == nil && abs(model.mixer[.main].position(.volume) - 0.6) < 0.001)
         #expect(abs(model.decibels - FaderScale.decibels(at: 0.6)) < 0.01)
-        model.dragFader(to: 0.74)
-        #expect(model.faderPosition == 0.735)  // catch at 0 dB
+        model.mixer.drag(.main, .volume, to: 0.74)
+        #expect(model.mixer[.main].position(.volume) == 0.735)  // catch at 0 dB
         model.stop()
     }
 
@@ -104,14 +104,14 @@ struct OutputModelTests {
         daemon.change("main/ch1/volume", to: 0.2)
         #expect(await eventually { model.decibels < -31 })
         let start = Date()
-        model.returnToUnity()
-        #expect(await eventually { model.isAtUnity })
+        model.mixer.reset(.main, .volume)
+        #expect(await eventually { (abs(model.decibels) < 0.05) })
         #expect(Date().timeIntervalSince(start) > 0.8)
         let sent = daemon.received.compactMap { Float($0.split(separator: "=")[1]) }
         #expect(sent == sent.sorted() && sent.last == 0.735 && sent.count > 10)
         // Late echoes leave neither a false alarm nor a fader out of place.
         try? await Task.sleep(for: .milliseconds(400))
-        #expect(model.failure == nil && model.isAtUnity && model.faderPosition == 0.735)
+        #expect(model.mixer.failure == nil && (abs(model.decibels) < 0.05) && model.mixer[.main].position(.volume) == 0.735)
         model.stop()
     }
 
@@ -119,8 +119,8 @@ struct OutputModelTests {
         #expect(await eventually { model.isConnected })
         daemon.change("main/ch1/volume", to: 1)
         #expect(await eventually { model.decibels == 10 })
-        model.returnToUnity()
-        #expect(await eventually { model.isAtUnity })
+        model.mixer.reset(.main, .volume)
+        #expect(await eventually { (abs(model.decibels) < 0.05) })
         #expect(daemon.received == ["main/ch1/volume=0.735"])
         model.stop()
     }
@@ -129,7 +129,7 @@ struct OutputModelTests {
         #expect(await eventually { model.isConnected })
         daemon.change("main/ch1/volume", to: 0.1)
         #expect(await eventually { model.decibels < -39 })
-        model.returnToUnity()
+        model.mixer.reset(.main, .volume)
         try? await Task.sleep(for: .milliseconds(200))
         daemon.change("global/mixerMode", to: 0)
         #expect(await eventually { !model.isMixerOn })
@@ -141,7 +141,7 @@ struct OutputModelTests {
 
     @Test func asksBeforeTurningTheMixerOff() async {
         #expect(await eventually { model.isConnected })
-        model.toggleMute()
+        model.mixer.toggle(.main, .mute)
         #expect(await eventually { model.isMuted })
         model.toggleMixer()
         #expect(model.question == .turnOffWhileMuted)
@@ -155,7 +155,7 @@ struct OutputModelTests {
         try? await Task.sleep(for: .milliseconds(100))
         #expect(model.look == .stereo && !model.isMono && !model.isMuted)
         let sent = daemon.received
-        model.toggleMute(); model.toggleMono(); model.dragFader(to: 0.1); model.nudgeFader(by: 1); model.returnToUnity()
+        model.mixer.toggle(.main, .mute); model.mixer.toggle(.main, .mono); model.mixer.drag(.main, .volume, to: 0.1); model.mixer.nudge(.main, .volume, by: 1); model.mixer.reset(.main, .volume)
         try? await Task.sleep(for: .milliseconds(100))
         #expect(daemon.received == sent)
         model.stop()
@@ -164,7 +164,6 @@ struct OutputModelTests {
     @Test func turnsTheMixerOnWithoutAsking() async {
         daemon.change("global/mixerMode", to: 0)
         #expect(await eventually { model.isConnected })
-        #expect(model.openInputs == 16)
         model.toggleMixer()
         #expect(model.question == nil)
         #expect(await eventually { model.isMixerOn })
@@ -174,19 +173,19 @@ struct OutputModelTests {
     @Test func theMeterRunsWithTheMixerOff() async {
         daemon.change("global/mixerMode", to: 0)
         #expect(await eventually { model.isConnected })
-        model.setPanelVisible(true)
-        #expect(await eventually { model.meter.peak != nil })
-        model.setPanelVisible(false)
+        model.setVisible(true)
+        #expect(await eventually { model.mixer[.main].meter.peak != nil })
+        model.setVisible(false)
         model.stop()
     }
 
     @Test func forgetsTheValuesWhenDisconnected() async {
         #expect(await eventually { model.isConnected })
-        model.toggleMono()
+        model.mixer.toggle(.main, .mono)
         #expect(await eventually { model.isMono })
         daemon.stop()
         #expect(await eventually { !model.isConnected })
-        #expect(!model.isMono && !model.canControlOutput && model.look == .notConnected)
+        #expect(!model.isMono && !model.mixer.canControl && model.look == .notConnected)
         model.stop()
     }
 }

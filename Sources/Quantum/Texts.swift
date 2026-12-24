@@ -1,4 +1,4 @@
-// What the panel says about each state.
+// What the app says about each state.
 
 import DaemonLink
 import Foundation
@@ -38,26 +38,6 @@ extension OutputModel {
             String(localized: "Senza il servizio l'app non può parlare con la scheda. Riprova; se non basta, riavvia il Mac.")
         case .unsupported:
             String(localized: "Il servizio PreSonus risponde in un modo che l'app non conosce, forse dopo un aggiornamento. Per sicurezza l'app non invia comandi.")
-        }
-    }
-
-    var failureText: String? {
-        guard let failure else { return nil }
-        return switch failure {
-        case .mute: isMuted ? String(localized: "Il muto è rimasto acceso.") : String(localized: "Il muto è rimasto spento.")
-        case .mono: isMono ? String(localized: "Il mono è rimasto acceso.") : String(localized: "Il mono è rimasto spento.")
-        case .mixer: isMixerOn ? String(localized: "Il mixer è rimasto acceso.") : String(localized: "Il mixer è rimasto spento.")
-        default: String(localized: "Il fader non è arrivato dove volevi.")
-        }
-    }
-
-    var mixerText: String {
-        if !isConnected { return String(localized: "Stato sconosciuto") }
-        if !isMixerOn { return String(localized: "Spento: il Mac va dritto alle casse") }
-        return switch openInputs {
-        case 0: String(localized: "Acceso. Ingressi chiusi")
-        case 1: String(localized: "Acceso. 1 ingresso aperto: si sente nelle casse")
-        default: String(localized: "Acceso. \(openInputs) ingressi aperti: si sentono nelle casse")
         }
     }
 }

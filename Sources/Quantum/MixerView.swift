@@ -1,4 +1,4 @@
-// The mixer window: the channels in groups that open and close, the speakers
+// The mixer: the channels in groups that open and close, the speakers
 // always in sight on the right. The line below says what the input faders set.
 
 import DaemonLink
@@ -17,7 +17,8 @@ private enum StripSize {
 
 struct MixerView: View {
     let output: OutputModel
-    /// The width that shows everything and the least height, whenever they change.
+    let login: LoginItem
+    /// The size that shows everything, whenever it changes.
     var onSize: (CGSize) -> Void = { _ in }
     @AppStorage(MixerSetting.colorize) private var colorize = true
     @AppStorage(MixerSetting.holdPeak) private var holdPeak = true
@@ -28,7 +29,7 @@ struct MixerView: View {
     @AppStorage(MixerSetting.usbOpen) private var usbOpen = false
     @AppStorage(MixerSetting.outputsOpen) private var outputsOpen = false
     @State private var isShowingSettings = false
-    /// The last ones known: without the card the window must not change width.
+    /// The last ones known: without the card the width must not change.
     @State private var strips = (1...8).map { InputStrip(number: $0, isLinked: false) }
         + stride(from: 9, to: Channel.lineCount, by: 2).map { InputStrip(number: $0, isLinked: true) }
 
@@ -52,7 +53,7 @@ struct MixerView: View {
         width(inputs.count, isOpen: inputsOpen) + width(usb.count, isOpen: usbOpen) + width(outputs.count, isOpen: outputsOpen) + 2
     }
     /// Each send takes 39 points more.
-    private var minHeight: CGFloat { 427 + (showSends ? CGFloat(outputs.count) * 39 : 0) }
+    private var height: CGFloat { 427 + (showSends ? CGFloat(outputs.count) * 39 : 0) }
     private var idealWidth: CGFloat { max(Self.minWidth, groupsWidth + 1 + width(1, isOpen: true)) }
 
     var body: some View {
@@ -88,19 +89,14 @@ struct MixerView: View {
             Divider()
             messages
         }
-        .frame(minWidth: Self.minWidth, minHeight: minHeight)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .frame(minWidth: Self.minWidth, maxHeight: .infinity)
         .disabled(output.question != nil)
         .overlay {
-            if let question = output.question {
-                QuestionCard(question: question, answer: output.answer)
-                    // Esc
-                    .background { Button("Annulla") { output.answer(false) }.keyboardShortcut(.cancelAction).opacity(0).accessibilityHidden(true) }
-            }
+            if let question = output.question { QuestionCard(question: question, answer: output.answer) }
         }
         .environment(\.appearsActive, true)
         .onChange(of: model.isConnected ? model.inputStrips : nil, initial: true) { _, known in if let known { strips = known } }
-        .onChange(of: CGSize(width: idealWidth, height: minHeight), initial: true) { _, size in onSize(size) }
+        .onChange(of: CGSize(width: idealWidth, height: height), initial: true) { _, size in onSize(size) }
         .onChange(of: model.failureText) { _, text in
             if let text { AccessibilityNotification.Announcement(text).post() }
         }
@@ -172,8 +168,8 @@ struct MixerView: View {
                 .disabled(!model.isConnected)
                 .accessibilityLabel("Mixer")
             Button { isShowingSettings = true } label: { Image(systemName: "gearshape") }
-                .help("Aspetto del mixer")
-                .accessibilityLabel("Aspetto del mixer")
+                .help("Impostazioni")
+                .accessibilityLabel("Impostazioni")
                 .popover(isPresented: $isShowingSettings, arrowEdge: .bottom) { settings }
         }
     }
@@ -198,7 +194,7 @@ struct MixerView: View {
 
     private var settings: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Aspetto del mixer").font(.headline)
+            Text("Impostazioni").font(.headline)
             Toggle("Colora i canali", isOn: $colorize)
             Toggle("Mostra il Loopback", isOn: $showLoopback)
             Toggle("Tieni il picco per un attimo", isOn: $holdPeak)
@@ -209,8 +205,27 @@ struct MixerView: View {
                 Text("Veloce").tag(80.0)
             }
             .fixedSize()
+            Divider()
+            Toggle("Apri all'accesso", isOn: Binding(
+                get: { login.state == .on || login.state == .needsApproval }, set: { _ in login.toggle() }))
+                .disabled(login.state == .notInstalled)
+            if login.state == .notInstalled {
+                note("Per attivarlo sposta prima l'app nella cartella Applicazioni.")
+            } else if login.state == .needsApproval {
+                note("Manca il tuo permesso nelle Impostazioni di Sistema.")
+                Button("Apri Impostazioni") { login.openSettings() }
+            } else if login.hasFailed {
+                note("macOS non ha accettato la modifica. Riprova.")
+            }
+            Button { NSApp.terminate(nil) } label: { Text("Esci da Quantum").frame(maxWidth: .infinity) }.controlSize(.large)
         }
         .padding(16)
+        .frame(width: 270)
+        .background(TakesKeyboard(escape: { isShowingSettings = false }))
+    }
+
+    private func note(_ text: LocalizedStringKey) -> some View {
+        Text(text).font(.callout).foregroundStyle(Color.soft).fixedSize(horizontal: false, vertical: true)
     }
 
     @ViewBuilder private var messages: some View {
