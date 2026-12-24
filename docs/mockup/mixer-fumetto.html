@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Mixer nel fumetto</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#fff,#121615);--ink:light-dark(#14201f,#eef3f2);--soft:light-dark(#4b5a59,#b0bdbb);--line:light-dark(#cfd8d7,#37413f);
+--win:light-dark(#ececec,#323232);--out:light-dark(#dededf,#3c3c3d);--strip:light-dark(#e2e2e3,#3d3d3f);--edge:light-dark(#85868d,#85868d);
+--ctl:light-dark(#fff,#4a4a4e);--text:light-dark(#1b1b1d,#f3f3f4);--dim:light-dark(#55565b,#c3c4c9);--track:light-dark(#a5a6ac,#6b6c72);
+--blue:light-dark(#0a62d0,#4a90f0);--green:light-dark(#1e7a34,#37a853);--greenText:light-dark(#1b6b2e,#7fd894);--meter:light-dark(#3c9a4a,#64bd6c);--warn:light-dark(#8a4b00,#ffbf66)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,BlinkMacSystemFont,system-ui,sans-serif}
+main{padding:24px}
+h1{font-size:26px;line-height:1.15;margin:0 0 6px}h2{font-size:18px;margin:28px 0 8px}p{margin:0 0 12px;max-width:70ch}
+button,select{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--blue);outline-offset:1px}
+.pick{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0}
+.pick button{min-height:44px;padding:8px 14px;border:1px solid var(--edge);border-radius:10px;background:none;cursor:pointer;text-align:left}
+.pick button[aria-pressed=true]{background:#0a62d0;border-color:#0a62d0;color:#fff;font-weight:600}
+.scroll{overflow-x:auto;padding:2px 2px 26px}
+/* the popover, real size */
+.desk{position:relative;min-width:100%;width:max-content;padding:32px 16px 40px;border:1px solid var(--line);border-radius:10px;background:light-dark(#c9d6e4,#24303c);color:var(--text)}
+.menubar{position:absolute;left:0;right:0;top:0;height:24px;padding:0 10px;display:flex;justify-content:flex-end;align-items:center;gap:14px;font-size:13px;background:light-dark(#f4f6f8,#1b2229);border-radius:9px 9px 0 0}
+.menubar b{margin-right:auto}
+.menubar button{height:24px;width:34px;border:0;border-radius:5px;background:none;cursor:pointer;padding:0}
+.menubar button[aria-expanded=true]{background:light-dark(#c3cad2,#47525e)}
+.win:before{content:"";position:absolute;top:-7px;right:143px;width:13px;height:13px;transform:rotate(45deg);background:var(--win);border:1px solid var(--edge);border-width:1px 0 0 1px}
+.clip{width:100%;height:24px;flex:none;border:0;border-radius:5px;background:#c42b26;color:#fff;font-weight:700;font-size:12px;padding:0;cursor:pointer;font-variant-numeric:tabular-nums}
+.clip.off{visibility:hidden}
+.mcol{display:flex;flex-direction:column;gap:3px;width:20px;align-items:center}.mcol .met{flex:1}
+.pop label{display:flex;gap:8px;align-items:center;min-height:24px}.pop hr{width:100%;border:0;border-top:1px solid var(--track);margin:0}
+.win{position:relative;width:max-content;margin-left:auto;border-radius:11px;background:var(--win);color:var(--text);border:1px solid var(--edge);box-shadow:0 10px 28px rgb(0 0 0/.28);font-size:12px;line-height:1.2;user-select:none}
+.bar{display:flex;align-items:center;gap:8px;padding:7px 10px;font-size:13px}
+.bar select,.bar button{height:26px;border:1px solid var(--edge);border-radius:6px;background:var(--ctl);padding:0 8px;cursor:pointer}
+.bar .sp{flex:1}
+.bar [aria-pressed=true]{background:#0a62d0;color:#fff;border-color:#0a62d0}
+.strips{display:flex}
+.group{padding:4px 6px 6px;border-left:1px solid var(--track)}
+.group:first-child{border-left:0}
+.group.out{background:var(--out)}
+.group .in{display:flex;gap:2px;height:calc(100% - 28px)}
+.gh{display:flex;align-items:center;gap:5px;width:100%;height:24px;margin-bottom:4px;padding:0 4px;border:0;border-radius:5px;background:none;font-weight:700;font-size:13px;white-space:nowrap;cursor:pointer}
+button.gh:hover{background:var(--ctl)}
+.gh span{font-weight:400;color:var(--dim);font-size:12px}
+.closed{width:74px;height:100%;border:1px solid var(--track);border-radius:7px;background:var(--strip);padding:6px 4px;display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;cursor:pointer;font-size:12px;line-height:1.25}
+.closed .met{flex:1;width:14px}
+.closed .al{color:var(--warn);font-weight:700}
+.strip{width:54px;padding:2px;border-radius:7px;background:var(--strip);border:1px solid var(--track);display:flex;flex-direction:column;align-items:center;gap:4px}
+.strip.target{border:2px solid var(--green);padding:1px}
+.name{width:100%;height:32px;border:1px solid var(--track);border-radius:5px;font-weight:600;font-size:12px;line-height:1.1;padding:0;cursor:pointer;overflow:hidden}
+.row{display:flex;gap:1px;width:100%;justify-content:center}
+.sw{width:24px;height:24px;border:1px solid var(--edge);border-radius:5px;background:var(--ctl);font-weight:700;font-size:12px;padding:0;cursor:pointer}
+.sw.m[aria-pressed=true]{background:#c42b26;color:#fff}.sw.s[aria-pressed=true]{background:#9a5200;color:#fff}.sw.o[aria-pressed=true]{background:#0a62d0;color:#fff}
+.pan{position:relative;width:46px;height:24px;cursor:ew-resize}
+.pan:before{content:"";position:absolute;left:0;right:0;top:10px;height:4px;border-radius:2px;background:var(--track)}
+.pan b{position:absolute;top:6px;width:12px;height:12px;border-radius:50%;background:#fff;border:2.5px solid var(--blue);transform:translateX(-50%)}
+.pan u{position:absolute;top:10px;height:4px;background:var(--blue)}
+.val{height:24px;width:100%;border:0;background:none;font-weight:650;font-size:13px;font-variant-numeric:tabular-nums;padding:0}
+.lane{position:relative;display:flex;gap:4px;width:100%;min-height:150px;flex:1;justify-content:center}
+.fader{position:relative;width:28px;cursor:ns-resize}
+.fader:before{content:"";position:absolute;left:12px;width:4px;top:0;bottom:0;border-radius:2px;background:var(--track)}
+.fader u{position:absolute;left:12px;width:4px;bottom:0;border-radius:2px;background:var(--c)}
+.fader s{position:absolute;left:1px;right:1px;height:2px;background:var(--text);bottom:calc(9px + (100% - 18px)*.735)}
+.fader b{position:absolute;left:0;width:28px;height:18px;border-radius:5px;background:linear-gradient(#fff,#e4e4e8);border:2px solid var(--c)}
+.fader b:after{content:"";position:absolute;left:3px;right:3px;top:6px;height:2px;background:#000}
+.met{display:flex;gap:1px;width:13px}
+.met span{flex:1;background:var(--track);opacity:1;position:relative;border-radius:1px}
+.met em{position:absolute;left:0;right:0;bottom:0;background:var(--meter);border-radius:1px}
+.sends{width:100%;display:grid;gap:0}
+.sends div{display:grid;grid-template-columns:1fr auto;font-size:12px;height:24px;align-content:center;color:var(--dim);position:relative;padding:0 2px}
+.sends div:after{content:"";position:absolute;left:2px;right:2px;bottom:1px;height:3px;border-radius:2px;background:linear-gradient(90deg,var(--green) calc(var(--v)*100%),var(--track) 0)}
+.line{padding:0 12px 8px;height:24px;font-size:13px;color:var(--dim)}
+.line.g{color:var(--greenText)}.line.w{color:var(--warn)}
+.pop{position:absolute;z-index:3;width:230px;background:var(--ctl);border:1px solid var(--edge);border-radius:10px;box-shadow:0 8px 24px rgb(0 0 0/.35);padding:12px;font-size:13px;display:grid;gap:10px}
+.pop button{min-height:28px;border:1px solid var(--edge);border-radius:6px;background:var(--win);cursor:pointer}
+[hidden]{display:none!important}
+.screen{position:relative;width:min(100%,560px);aspect-ratio:1496/883;border:2px solid var(--edge);border-radius:8px;overflow:hidden}
+.screen div{position:absolute;left:1.5%;border:2px solid;border-radius:4px;font-size:13px;font-weight:600;padding:2px 6px}
+ul{padding-left:20px;max-width:75ch}
+</style>
+</head>
+<body>
+<main>
+<h1>Mixer nel fumetto</h1>
+<p>Grandezza reale. Il clic sull'icona in alto lo apre e lo chiude, anche Esc lo chiude. Un clic in un'altra app lo lascia aperto. Prova l'ingranaggio, i gruppi e il CLIP.</p>
+<div class="pick" role="group" aria-label="Situazione" id="cases"></div>
+<div class="pick" role="group" aria-label="Altezza" id="heights"></div>
+<div class="scroll"><div class="desk"><div class="menubar"><b>Ableton Live</b><button id="icon" aria-label="Quantum: apri o chiudi il mixer"><svg width="22" height="14" viewBox="0 0 22 14" aria-hidden="true"><path d="M1 5h3l4-4v12L4 9H1zM21 5h-3l-4-4v12l4-4h3z" fill="currentColor"/></svg></button><span>gio 24 dic 20:40</span></div><div class="win" id="win"></div></div></div>
+<p id="size" aria-live="polite"></p>
+<h2>CLIP</h2>
+<ul>
+<li>Su Casse e Uscite il numero è di quanto abbassare: «+3,2» vuol dire 3,2 dB. Resta il valore più alto finché non fai clic.</li>
+<li>È un calcolo, non una misura. Con più canali insieme è il caso peggiore.</li>
+<li>Compare «!» quando il calcolo non trova un eccesso: il suono era già al massimo prima di arrivare al mixer.</li>
+<li>Su ingressi e USB resta sempre «!»: lì la scheda non dice di quanto si è superato.</li>
+</ul>
+<h2>Fumetto</h2>
+<ul>
+<li>Il pannello di adesso sparisce, e con lui la finestra separata e l'icona nel Dock.</li>
+<li>Muto, mono, fader e misuratore dell'uscita principale sono nella striscia Casse, sempre visibile.</li>
+<li>«Apri all'accesso» ed «Esci da Quantum» sono nel menu dell'ingranaggio.</li>
+<li>La larghezza segue i gruppi aperti. Se non entrano nello schermo, le strisce scorrono.</li>
+</ul>
+</main>
+<script>
+(function(){
+const $=s=>document.querySelector(s);
+const mk=(n,c,o={})=>({n,c,v:.735,pan:.5,s:[0,0,0,0],m:0,so:0,l:0,...o});
+const ins=[mk('In 1','#1420e6',{l:.55,s:[.6,0,0,0]}),mk('In 2','#1420e6',{m:1}),mk('In 3','#dcf050',{l:.42,pan:.3}),mk('In 4','#dcf050',{v:.45}),
+mk('In 5','#dcf050'),mk('In 6','#dcf050'),mk('In 7','#dcf050'),mk('In 8','#dcf050'),
+mk('In 9-10','#7dfa5a',{st:1}),mk('In 11-12','#64c846',{st:1}),mk('In 13-14','#5a9146',{st:1}),mk('In 15-16','#3c6432',{st:1}),
+mk('USB 1-2','#fff',{st:1,l:.6}),mk('USB 3-4','#fff',{st:1,v:0,s:[.735,0,0,0]}),mk('USB 5-6','#fff',{st:1,v:0,s:[0,.735,0,0]}),mk('USB 7-8','#fff',{st:1,v:0,s:[0,0,.735,0]}),mk('Virtual L-R','#fff',{st:1,v:0,s:[0,0,0,.735]})];
+const outs=[mk('Out 3/4','#fff',{l:.4}),mk('Out 5/6','#fff'),mk('Out 7/8','#fff'),mk('Loop 1','#fff',{l:.45}),mk('Main L/R','#f03c32',{l:.68})];
+const groups=[{n:'Ingressi',c:ins.slice(0,12),open:true},{n:'USB',c:ins.slice(12),open:false},{n:'Uscite',c:outs.slice(0,4),open:false,out:1}];
+let mix=4,sends=false,shown=true,height=427,kind='Normale',login=true;
+const cases={'Normale':()=>{ins[12].l=.6;ins[0].l=.55;ins[12].v=ins[0].v=.735},'Casse oltre il massimo':()=>{ins[12].l=.98;ins[0].l=.95;ins[12].v=.735;ins[0].v=.735},'USB già al massimo':()=>{ins[12].l=1;ins[0].l=ins[2].l=0;ins[12].v=.735},'In 1 troppo forte':()=>{ins[0].l=1;ins[0].v=.45;ins[12].l=.6}};
+const lin=v=>{if(v<=.005)return 0;const p=[[0,-60],[.2,-31.3],[.4,-15.5],[.5135,-8.4],[.6,-5.1],[.735,0],[1,10]];for(let i=1;i<p.length;i++)if(v<=p[i][0]){const[a,b]=p[i-1],[c,d]=p[i];return 10**((b+(d-b)*(v-a)/(c-a))/20)}};
+/* worst case: the peaks of the channels add up */
+function sums(){const solo=ins.some(c=>c.so);outs.forEach((o,i)=>{let t=0;ins.forEach(c=>{if(c.m||i===4&&solo&&!c.so||!c.l)return;t+=10**((c.l*60-60)/20)*lin(i===4?c.v:c.s[i])});t*=o.m?0:lin(o.v);const x=t>0?20*Math.log10(t):-99;o.l=Math.max(0,Math.min(1,(x+60)/60));if(x>-.01)o.clip=Math.max(o.clip||0,x,.001)});ins.forEach(c=>{if(c.l>=1)c.clip=.001})}
+const clipText=c=>c>=.05?'+'+c.toFixed(1).replace('.',','):'!';
+function clipButton(list,word){const c=Math.max(0,...list.map(x=>x.clip||0)),t=clipText(c),b=el('button','clip'+(c?'':' off'),word&&t==='!'?'CLIP':(word?'CLIP ':'')+t);b.title=t==='!'?'CLIP: il segnale ha raggiunto il massimo. Clic: azzera':'CLIP: abbassa di '+t.slice(1)+' dB (calcolo). Clic: azzera';b.setAttribute('aria-label',b.title);b.onclick=ev=>{ev.stopPropagation();list.forEach(x=>x.clip=0);b.className='clip off'};return b}
+function live(){sums();document.querySelectorAll('[data-out]').forEach(e=>{const o=outs[+e.dataset.out];e.querySelectorAll('.met em').forEach(y=>y.style.height=o.l*100+'%');const old=e.querySelector('.clip');old.replaceWith(clipButton([o]))})}
+const db=v=>{if(v<=.005)return'spento';const p=[[0,-60],[.2,-31.3],[.4,-15.5],[.5135,-8.4],[.6,-5.1],[.735,0],[1,10]];
+for(let i=1;i<p.length;i++)if(v<=p[i][0]){const[a,b]=p[i-1],[c,d]=p[i];const x=b+(d-b)*(v-a)/(c-a);return(Math.abs(x)<.05?'0,0':x.toFixed(1).replace('.',',').replace('-','−'))}};
+const ink=c=>{const n=parseInt(c.length<5?c.replace(/[^#]/g,'$&$&').slice(1):c.slice(1),16),f=s=>{const x=(n>>s&255)/255;return x<=.04045?x/12.92:((x+.055)/1.055)**2.4};return .2126*f(16)+.7152*f(8)+.0722*f(0)>.179?'#000':'#fff'};
+function el(t,c,x){const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}
+function drag(e,vertical,get,set,reset){
+ e.tabIndex=0;e.setAttribute('role','slider');e.setAttribute('aria-valuemin',0);e.setAttribute('aria-valuemax',100);e.setAttribute('aria-valuenow',Math.round(get()*100));
+ let from,start;const len=()=>vertical?e.clientHeight-18:e.clientWidth-12;
+ e.onpointerdown=ev=>{from=vertical?ev.clientY:ev.clientX;start=get();e.setPointerCapture(ev.pointerId)};
+ e.onpointermove=ev=>{if(from==null)return;const d=(vertical?from-ev.clientY:ev.clientX-from)/len();set(Math.min(1,Math.max(0,start+d)))};
+ e.onpointerup=e.onpointercancel=()=>{from=null};
+ e.ondblclick=()=>set(reset);
+ e.onkeydown=ev=>{const d={ArrowUp:.02,ArrowRight:.02,ArrowDown:-.02,ArrowLeft:-.02}[ev.key];if(d){ev.preventDefault();set(Math.min(1,Math.max(0,get()+d)))}};
+}
+function sw(t,cls,on,label,f){const b=el('button','sw '+cls,t);b.setAttribute('aria-pressed',!!on);b.setAttribute('aria-label',label);b.title=label;b.onclick=f;return b}
+function strip(ch,out){
+ const main=mix===4,send=!out&&!main,col=send?'var(--green)':'var(--blue)';
+ const s=el('div','strip'+(out&&outs[mix]===ch&&!main?' target':''));if(out)s.dataset.out=outs.indexOf(ch);
+ const n=el('button','name',ch.n.replace('-','\u2011'));n.style.background=ch.c;n.style.color=ink(ch.c);n.title='Nome, icona, colore'+(out?'':' e coppia stereo');n.onclick=()=>pop(n,ch,out);s.append(n);
+ if(!out){
+  if(sends){const g=el('div','sends');['3/4','5/6','7/8','Loop'].forEach((t,i)=>{const d=el('div');d.style.setProperty('--v',ch.s[i]);d.append(el('span','',t));g.append(d);d.title='Mandata '+t+': '+db(ch.s[i])});s.append(g)}
+  const p=el('div','pan'),u=el('u'),b=el('b');p.append(u,b);p.setAttribute('aria-label',(ch.st?'Ampiezza ':'Pan ')+ch.n);p.title=ch.st?'Ampiezza':'Pan';
+  const key=ch.st?'w':'pan';if(ch.w==null)ch.w=1;
+  const draw=()=>{const v=ch[key],x=6+34*v,o=ch.st?6:23;b.style.left=x+'px';u.style.left=Math.min(x,o)+'px';u.style.width=Math.abs(x-o)+'px'};draw();
+  drag(p,false,()=>ch[key],v=>{ch[key]=v;draw();val.textContent=ch.st?Math.round(v*100)+'%':Math.abs(v-.5)<.01?'C':(v<.5?'S ':'D ')+Math.round(Math.abs(v-.5)*200);clearTimeout(p.t);p.t=setTimeout(show,900)},ch.st?1:.5);s.append(p)}
+ const r=el('div','row');
+ r.append(sw('M','m',ch.m,'Muto '+ch.n,()=>{ch.m=!ch.m;render()}));
+ r.append(out?sw('◎','o',ch.mo,'Mono '+ch.n,()=>{ch.mo=!ch.mo;render()}):sw('S','s',ch.so,'Solo '+ch.n,()=>{ch.so=!ch.so;render()}));s.append(r);
+ const val=el('div','val');val.style.textAlign='center';val.style.lineHeight='24px';if(send)val.style.color='var(--greenText)';s.append(val);if(out)s.append(clipButton([ch]));
+ const get=()=>send?ch.s[mix]:ch.v;
+ const lane=el('div','lane'),f=el('div','fader'),fu=el('u'),fs=el('s'),fb=el('b');f.style.setProperty('--c',col);f.append(fu,fs,fb);f.setAttribute('aria-label','Fader '+ch.n);
+ function show(){const v=get();val.textContent=db(v);fb.style.bottom=`calc((100% - 18px)*${v})`;fu.style.height=`calc((100% - 18px)*${v} + 9px)`;f.setAttribute('aria-valuetext',db(v))}
+ drag(f,true,get,v=>{if(Math.abs(v-.735)<.012)v=.735;send?ch.s[mix]=v:ch.v=v;show();live()},.735);show();
+ const m=el('div','met');for(let i=0;i<(ch.st||out?2:1);i++){const x=el('span'),y=el('em');y.style.height=(ch.m?0:ch.l*100-i*3*(ch.l>0))+'%';x.append(y);m.append(x)}
+ const mc=el('div','mcol');if(!out)mc.append(clipButton([ch]));mc.append(m);lane.append(f,mc);s.append(lane);return s}
+function pop(n,ch,out){document.querySelectorAll('.pop').forEach(e=>e.remove());const w=$('#win'),p=el('div','pop');p.style.left=Math.max(4,Math.min(n.getBoundingClientRect().left-w.getBoundingClientRect().left,w.clientWidth-236))+'px';p.style.top='130px';
+ p.append(el('b','',ch.n),el('span','','Nome, icona e colore come adesso'));
+ if(!out){const b=el('button','',ch.st?'Separa la coppia stereo':'Unisci in stereo con il vicino');b.onclick=()=>p.remove();p.append(b)}
+ const c=el('button','','Chiudi');c.onclick=()=>p.remove();p.append(c);w.append(p);c.focus()}
+function render(){
+ const w=$('#win');w.textContent='';w.hidden=!shown;$('#icon').setAttribute('aria-expanded',shown);sums();
+ for(const[id,names,get,set]of[['#cases',Object.keys(cases),()=>kind,n=>{kind=n;[...ins,...outs].forEach(c=>c.clip=0);ins[2].l=.42;cases[n]()}],['#heights',['Fader corti (427)','Fader lunghi (540)'],()=>height===427?'Fader corti (427)':'Fader lunghi (540)',n=>height=n.includes('427')?427:540]]){const p=$(id);p.textContent='';names.forEach(n=>{const b=el('button','',n);b.setAttribute('aria-pressed',get()===n);b.onclick=()=>{set(n);render();[...p.children].find(x=>x.textContent===n).focus()};p.append(b)})}
+ if(!shown){$('#size').textContent='Fumetto chiuso: clic sull\'icona per aprirlo.';return}
+ const bar=el('div','bar'),lab=el('label','','Fader: '),sel=el('select');[4,0,1,2,3].forEach(i=>{const o=el('option','',outs[i].n);o.value=i;o.selected=i===mix;sel.append(o)});
+ sel.onchange=()=>{mix=+sel.value;render()};lab.append(sel);
+ const bs=el('button','','Mandate');bs.setAttribute('aria-pressed',sends);bs.onclick=()=>{sends=!sends;render()};
+ bar.append(lab,bs,el('span','sp'));const mx=el('button','','Mixer');mx.setAttribute('aria-pressed',true);const ge=el('button','','⚙');ge.setAttribute('aria-label','Impostazioni');ge.title='Impostazioni';ge.onclick=()=>gear(ge);bar.append(mx,ge);w.append(bar);
+ const st=el('div','strips');st.style.height=(height-40-32+(sends?96:0))+'px';
+ groups.forEach(g=>{const box=el('div','group'+(g.out?' out':'')),h=el('button','gh',(g.open?'▾ ':'▸ ')+g.n);h.setAttribute('aria-expanded',g.open);h.title=g.open?'Chiudi il gruppo':'Apri il gruppo';
+  const flip=()=>{g.open=!g.open;render();document.querySelectorAll('.gh')[groups.indexOf(g)].focus()};h.onclick=flip;box.append(h);
+  const inn=el('div','in');
+  if(g.open)g.c.forEach(c=>inn.append(strip(c,g.out)));
+  else{const b=el('button','closed'),on=g.c.filter(c=>!c.m&&c.v>0),so=g.c.filter(c=>c.so).length,x=el('div','met'),y=el('span'),e=el('em');e.style.height=Math.max(0,...on.map(c=>c.l))*100+'%';y.append(e);x.append(y);
+   b.setAttribute('aria-label','Apri '+g.n);if(so)b.append(el('span','al','Solo'));b.append(x);b.onclick=flip;const cw=el('div');cw.style.cssText='display:flex;flex-direction:column;gap:4px;height:100%;width:78px';cw.append(clipButton(g.c,true),b);b.style.width='100%';inn.append(cw)}
+  box.append(inn);st.append(box)});
+ const mb=el('div','group out'),mi=el('div','in');mb.append(el('div','gh','Casse'));mi.append(strip(outs[4],true));mb.append(mi);st.append(mb);w.append(st);
+ const solo=ins.filter(c=>c.so).map(c=>c.n);
+ const l=el('div','line'+(solo.length?' w':mix!==4?' g':''),solo.length?'Solo attivo su '+solo.join(', '):mix===4?'I fader blu regolano le casse.':'I fader verdi regolano quanto va a '+outs[mix].n+'.');l.style.paddingTop='4px';w.append(l);
+ const W=w.offsetWidth,H=w.offsetHeight;
+ $('#size').textContent=`Fumetto: ${W} × ${H} punti. Il tuo schermo: 1496 × 883.${W>1496?' Non entra tutto: le strisce scorrono.':''}`;
+}
+function gear(b){const w=$('#win'),old=w.querySelector('.pop');if(old){old.remove();return}
+ const p=el('div','pop');p.style.right='8px';p.style.top='42px';p.style.width='250px';p.append(el('b','','Impostazioni'));
+ [['Colora i canali',true],['Mostra il Loopback',true],['Tieni il picco per un attimo',true]].forEach(([t,on])=>{const l=el('label'),c=el('input');c.type='checkbox';c.checked=on;l.append(c,document.createTextNode(t));p.append(l)});
+ p.append(el('hr'));const l=el('label'),c=el('input');c.type='checkbox';c.checked=login;c.onchange=()=>login=c.checked;l.append(c,document.createTextNode('Apri all\'accesso'));p.append(l);
+ const q=el('button','','Esci da Quantum');q.onclick=()=>{shown=false;render()};p.append(q);w.append(p);p.querySelector('input').focus()}
+$('#icon').onclick=()=>{shown=!shown;render()};
+document.addEventListener('keydown',e=>{if(e.key!=='Escape')return;const p=$('.pop');if(p)p.remove();else if(shown){shown=false;render();$('#icon').focus()}});
+cases[kind]();
+render();
+})();
+</script>
+</body>
+</html>
