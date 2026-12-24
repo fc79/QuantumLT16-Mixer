@@ -21,6 +21,8 @@ public final class MixerChannel: Identifiable {
     fileprivate var targets: [Field: Float] = [:]
     /// The name printed on the card, "In 1".
     public fileprivate(set) var label = ""
+    /// The same with the spaces of the card, "In  1": what goes back to it.
+    fileprivate var printed = ""
     /// Not available at the current sample rate.
     public fileprivate(set) var isDisabled = false
     /// Not observed, as it moves all the time: see `MixerModel.onMeters`.
@@ -238,7 +240,10 @@ public final class MixerModel {
     private func store(_ text: String, at path: String) {
         guard let (id, key) = Self.split(path) else { return }
         if let field = Field(rawValue: key) { self[id].texts[field] = text }
-        if key == "chnum" { self[id].label = text.singleSpaced }
+        if key == "chnum" {
+            self[id].label = text.singleSpaced
+            self[id].printed = text
+        }
     }
 
     // MARK: Commands
@@ -257,9 +262,9 @@ public final class MixerModel {
     public func rename(_ channel: Channel, to name: String) {
         guard isConnected, let control = Control(channel, .name) else { return }
         let clean = name.components(separatedBy: .controlCharacters).joined().trimmingCharacters(in: .whitespaces)
-        var text = clean.isEmpty ? self[channel].label : clean
+        var text = clean.isEmpty || clean == self[channel].label ? self[channel].printed : clean
         while text.utf8.count > Outgoing.longestText { text.removeLast() }
-        if text != self[channel].name { send(control, .text(text)) }
+        if text.singleSpaced != self[channel].name { send(control, .text(text)) }
     }
 
     public func setIcon(_ channel: Channel, to icon: String) {
