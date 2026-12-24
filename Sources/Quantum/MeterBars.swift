@@ -15,6 +15,21 @@ struct StripMeter: NSViewRepresentable {
     func updateNSView(_ view: MeterBars, context: Context) { view.channels = channels }
 }
 
+/// A closed group: one bar, the level of its loudest open channel.
+struct GroupMeter: NSViewRepresentable {
+    let model: MixerModel
+    let channels: [Channel]
+    /// For the name below the bar.
+    @Binding var loudest: Channel?
+
+    func makeNSView(context: Context) -> MeterBars {
+        let view = MeterBars(model: model, channels: channels, isGroup: true)
+        view.onLoudest = { loudest = $0 }
+        return view
+    }
+    func updateNSView(_ view: MeterBars, context: Context) { view.channels = channels }
+}
+
 final class MeterBars: NSView {
     private struct Bar {
         let back = CALayer(), green = CALayer(), amber = CALayer(), red = CALayer(), held = CALayer()
@@ -22,6 +37,10 @@ final class MeterBars: NSView {
     }
 
     private let model: MixerModel
+    private let isGroup: Bool
+    var onLoudest: (Channel?) -> Void = { _ in }
+    private var loudest: Channel?
+    private var loudestSince: TimeInterval = 0
     private var bars: [Bar] = []
     private var shown: [Meter.Channel] = []
 
@@ -29,19 +48,34 @@ final class MeterBars: NSView {
         didSet { if channels != oldValue { rebuild() } }
     }
 
-    init(model: MixerModel, channels: [Channel]) {
+    init(model: MixerModel, channels: [Channel], isGroup: Bool = false) {
         self.model = model
+        self.isGroup = isGroup
         self.channels = channels
         super.init(frame: .zero)
         wantsLayer = true
         rebuild()
-        model.onMeters(self) { [weak self] in self?.update() }
+        model.onMeters(self) { [weak self] in
+            self?.update()
+            self?.nameLoudest()
+        }
+    }
+
+    /// A name stays for a second at least, or two similar levels would make it flicker.
+    private func nameLoudest() {
+        guard isGroup else { return }
+        let new = model.loudest(of: channels)?.channel, now = ProcessInfo.processInfo.systemUptime
+        guard new != loudest, loudest == nil || now - loudestSince > 1 else { return }
+        loudest = new
+        loudestSince = now
+        onLoudest(new)
     }
 
     required init?(coder: NSCoder) { nil }
 
     private var levels: [Meter.Channel] {
         guard model.isConnected else { return [] }
+        if isGroup { return [model.loudest(of: channels)?.meter ?? Meter.Channel()] }
         return channels.flatMap { id in
             if case .line = id { return [model[id].meter.left] }
             return [model[id].meter.left, model[id].meter.right]
@@ -50,7 +84,7 @@ final class MeterBars: NSView {
 
     private func rebuild() {
         bars.flatMap(\.all).forEach { $0.removeFromSuperlayer() }
-        let count = channels.reduce(0) { sum, id in if case .line = id { sum + 1 } else { sum + 2 } }
+        let count = isGroup ? 1 : channels.reduce(0) { sum, id in if case .line = id { sum + 1 } else { sum + 2 } }
         bars = (0..<count).map { _ in Bar() }
         bars.flatMap(\.all).forEach { layer?.addSublayer($0) }
         paint()
@@ -105,7 +139,9 @@ final class MeterBars: NSView {
 
     override func isAccessibilityElement() -> Bool { true }
     override func accessibilityRole() -> NSAccessibility.Role? { .levelIndicator }
-    override func accessibilityLabel() -> String? { String(localized: "Picco \(model[channels[0]].spokenName)") }
+    override func accessibilityLabel() -> String? {
+        isGroup ? String(localized: "Picco del canale più forte") : String(localized: "Picco \(model[channels[0]].spokenName)")
+    }
     override func accessibilityValue() -> Any? {
         guard let peak = levels.map(\.held).max(), peak > Meter.floor else { return String(localized: "silenzio") }
         return "\(Format.decibels(peak)) dB"

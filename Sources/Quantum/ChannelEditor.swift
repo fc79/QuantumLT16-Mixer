@@ -56,6 +56,13 @@ struct ChannelEditor: View {
                         .labelsHidden().help("Altro colore")
                 }
             }
+            if case .line(let number) = channel {
+                let neighbour = model[.line(number.isMultiple(of: 2) ? number - 1 : number + 1)].label
+                Toggle("Coppia stereo con \(neighbour)", isOn: Binding(get: { state.isOn(.link) }, set: { _ in model.toggleLink(number) }))
+                    .toggleStyle(.switch).tint(.switchBlue)
+                    .disabled(!model.canControl || state.isDisabled)
+                    .accessibilityLabel("Coppia stereo con \(neighbour)")
+            }
             Text("Vale anche in Universal Control.").font(.callout).foregroundStyle(Color.soft)
         }
         .controlSize(.large)

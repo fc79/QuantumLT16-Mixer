@@ -109,6 +109,26 @@ struct MixerModelTests {
         model.stop()
     }
 
+    @Test func loudestOpenChannel() async {
+        #expect(await eventually { model.isConnected })
+        let inputs = (1...16).map(Channel.line)
+        model.setVisible(true, for: .window)
+        #expect(await eventually { model.loudest(of: inputs) != nil })
+        let first = model.loudest(of: inputs)?.channel
+        // Muted, it no longer counts.
+        if let first {
+            model.toggle(first, .mute)
+            #expect(await eventually { !model.isOpen(first) && model.loudest(of: inputs)?.channel != first })
+        }
+        // Off in the main mix but sent to an output, it does.
+        daemon.change("line/ch4/volume", to: 0)
+        #expect(await eventually { !model.isOpen(.line(4)) })
+        daemon.change("line/ch4/aux2", to: 0.5)
+        #expect(await eventually { model.isOpen(.line(4)) })
+        #expect(model.loudest(of: []) == nil)
+        model.stop()
+    }
+
     @Test func fadersAndSends() async {
         #expect(await eventually { model.isConnected })
         // Down at once.

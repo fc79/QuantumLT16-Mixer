@@ -9,6 +9,8 @@ public struct Meter: Equatable, Sendable {
         public internal(set) var level = Meter.floor
         public internal(set) var held = Meter.floor
         var heldAt: TimeInterval = 0
+
+        public init() {}
     }
 
     public struct Style: Equatable, Sendable {

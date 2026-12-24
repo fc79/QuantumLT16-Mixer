@@ -12,7 +12,18 @@ struct MixerCheck {
     let model: MixerModel
     let item: StatusItemController
 
-    func run() { Task { await check(); NSApp.terminate(nil) } }
+    /// How the window starts here; what was saved comes back at the end.
+    private static let start = [MixerSetting.inputsOpen: true, MixerSetting.usbOpen: false, MixerSetting.outputsOpen: true, MixerSetting.showSends: true]
+
+    func run() {
+        let defaults = UserDefaults.standard, saved = Self.start.keys.map { ($0, defaults.object(forKey: $0)) }
+        for (key, value) in Self.start { defaults.set(value, forKey: key) }
+        Task {
+            await check()
+            for (key, value) in saved { defaults.set(value, forKey: key) }
+            NSApp.terminate(nil)
+        }
+    }
 
     private func check() async {
         await pause(1.5)
@@ -38,7 +49,24 @@ struct MixerCheck {
         await click("In 3, Solo")
         print("solo:", model[.line(3)].isOn(.solo), "strips still:", before == frame("In 3, Muto"))
         model.clearSolo()
-        await click("In 5, Stereo")
+        // From the least height, where growing twice would show.
+        var least = window.frame
+        least.size.height = window.frameRect(forContentRect: NSRect(origin: .zero, size: window.contentMinSize)).height
+        window.setFrame(least, display: true)
+        let wide = window.frame
+        await click("USB")
+        print("USB opened, wider by:", window.frame.width - wide.width, "from", wide, "to", window.frame)
+        await click("USB")
+        print("closed again:", window.frame)
+        await click("Mandate")
+        print("sends hidden, shorter by:", wide.height - window.frame.height)
+        await click("Mandate")
+        print("shown again:", window.frame)
+        await click("In 5: nome, icona e colore")
+        await click("Coppia stereo con In 6")
+        await pause(1.5)
+        for popover in NSApp.windows where popover.className.contains("Popover") { popover.close() }
+        await pause(0.5)
         print("5 and 6 linked:", model.inputStrips.contains { $0.number == 5 && $0.isLinked })
         await click("Scrivi il valore: In 2, Fader")
         await type("-6\r")
@@ -82,7 +110,8 @@ struct MixerCheck {
     /// On screen, from the accessibility tree.
     private func frame(_ label: String) -> NSRect? {
         guard let view = item.mixerWindow.window?.contentView else { return nil }
-        var queue: [NSObject] = [view]
+        // A popover first: it is in front.
+        var queue: [NSObject] = NSApp.windows.filter { $0.isVisible && $0.className.contains("Popover") }.compactMap(\.contentView) + [view]
         while !queue.isEmpty {
             let element = queue.removeFirst()
             func read(_ name: String) -> Any? { element.responds(to: NSSelectorFromString(name)) ? element.value(forKey: name) : nil }
@@ -94,7 +123,8 @@ struct MixerCheck {
     }
 
     private func mouse(_ type: NSEvent.EventType, _ point: NSPoint, clicks: Int = 1) async {
-        guard let window = item.mixerWindow.window, let event = NSEvent.mouseEvent(
+        let popover = NSApp.windows.last { $0.isVisible && $0.className.contains("Popover") && $0.frame.contains(point) }
+        guard let window = popover ?? item.mixerWindow.window, let event = NSEvent.mouseEvent(
             with: type, location: window.convertPoint(fromScreen: point), modifierFlags: [],
             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
             eventNumber: 0, clickCount: clicks, pressure: 1) else { return }

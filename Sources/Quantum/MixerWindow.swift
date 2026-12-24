@@ -9,6 +9,7 @@ import SwiftUI
 final class MixerWindow: NSObject, NSWindowDelegate {
     private let model: OutputModel
     private(set) var window: NSWindow?
+    private var leastHeight: CGFloat?
 
     init(model: OutputModel) { self.model = model }
 
@@ -23,17 +24,44 @@ final class MixerWindow: NSObject, NSWindowDelegate {
     }
 
     private func make() -> NSWindow {
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1360, height: 760),
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 940, height: 420),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: true)
         window.title = String(localized: "Quantum: mixer")
         window.isReleasedWhenClosed = false
-        let host = NSHostingView(rootView: MixerView(output: model))
-        host.sizingOptions = .minSize
-        window.contentView = host
+        let host = NSHostingView(rootView: MixerView(output: model) { [weak self] in self?.fit($0) })
+        // Inside another view, or it would also change the limits of the window:
+        // only `fit` does.
+        host.sizingOptions = []
+        host.autoresizingMask = [.width, .height]
+        let content = NSView(frame: NSRect(origin: .zero, size: window.contentLayoutRect.size))
+        host.frame = content.bounds
+        content.addSubview(host)
+        window.contentView = content
         window.delegate = self
         window.center()
-        window.setFrameAutosaveName("mixer")
+        window.setFrameAutosaveName("mixer.groups")
         return window
+    }
+
+    /// As wide as its groups, within the screen: past that they scroll. The sends
+    /// make it taller, and as before when they go.
+    private func fit(_ size: CGSize) {
+        // Not while SwiftUI is updating the view.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let window = self.window, let screen = (window.screen ?? NSScreen.main)?.visibleFrame else { return }
+            window.contentMinSize = NSSize(width: MixerView.minWidth, height: size.height)
+            window.contentMaxSize = NSSize(width: size.width, height: .greatestFiniteMagnitude)
+            let old = window.frame, taller = size.height - (self.leastHeight ?? size.height)
+            self.leastHeight = size.height
+            let title = old.height - window.contentRect(forFrameRect: old).height
+            var frame = old
+            frame.size.width = min(size.width, screen.width)
+            frame.size.height = min(max(old.height + taller, size.height + title), screen.height)
+            // The top left corner stays, unless the others would be off the screen.
+            frame.origin.x = max(screen.minX, min(old.minX, screen.maxX - frame.width))
+            frame.origin.y = max(screen.minY, old.maxY - frame.height)
+            if frame != window.frame { window.setFrame(frame, display: true) }
+        }
     }
 
     // MARK: Window

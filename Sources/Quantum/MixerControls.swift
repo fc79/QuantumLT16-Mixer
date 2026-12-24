@@ -73,25 +73,26 @@ private struct Adjustable: ViewModifier {
 }
 
 struct StripFader: View {
+    static let width: CGFloat = 26
     let parameter: Parameter
     let color: Color
 
     var body: some View {
         GeometryReader { proxy in
-            let lane = max(1, proxy.size.height - 20)
+            let lane = max(1, proxy.size.height - 18)
             let position = CGFloat(parameter.position)
             let enabled = parameter.isEnabled
             ZStack(alignment: .bottom) {
-                Capsule().fill(Color.edge.opacity(0.55)).frame(width: 5)
-                if enabled { Capsule().fill(color).frame(width: 5, height: lane * position + 10) }
-                Rectangle().fill(.primary).frame(width: 34, height: 2).offset(y: -9 - lane * CGFloat(FaderScale.unity))
+                Capsule().fill(Color.edge.opacity(0.55)).frame(width: 4)
+                if enabled { Capsule().fill(color).frame(width: 4, height: lane * position + 9) }
+                Rectangle().fill(.primary).frame(width: StripFader.width, height: 2).offset(y: -8 - lane * CGFloat(FaderScale.unity))
                 if parameter.isKnown {
                 RoundedRectangle(cornerRadius: 5)
                     .fill(enabled ? Color.white : Color(nsColor: .windowBackgroundColor))
                     .overlay(RoundedRectangle(cornerRadius: 5)
                         .strokeBorder(enabled ? color : Color.edge, style: StrokeStyle(lineWidth: enabled ? 2 : 1, dash: enabled ? [] : [3, 3])))
                     .overlay(Rectangle().fill(enabled ? Color.black : .soft).frame(height: 2).padding(.horizontal, 3))
-                    .frame(width: 34, height: 20)
+                    .frame(width: StripFader.width, height: 18)
                     .shadow(color: .black.opacity(enabled ? 0.3 : 0), radius: 2, y: 1)
                     .offset(y: -lane * position)
                 }
@@ -100,7 +101,7 @@ struct StripFader: View {
             .contentShape(Rectangle())
             .modifier(Adjustable(parameter: parameter, axis: .vertical, length: lane))
         }
-        .frame(width: 40)
+        .frame(width: Self.width)
     }
 }
 
@@ -139,8 +140,19 @@ struct ValueButton: View {
     let parameter: Parameter
     var label: String?
     var size: CGFloat = 12
+    var height: CGFloat = 17
+    /// Whole dB, and nothing for "off": the slider beside it already shows it.
+    var isShort = false
     var color = Color.primary
     @State private var isOpen = false
+
+    private var text: String {
+        guard isShort, parameter.isKnown else { return parameter.text }
+        let state = parameter.model[parameter.channel]
+        guard state.value(parameter.field) > 0 else { return "" }
+        let decibels = Int(state.decibels(parameter.field).rounded())
+        return decibels < 0 ? "\u{2212}\(-decibels)" : "\(decibels)"
+    }
 
     var body: some View {
         Button { isOpen = true } label: {
@@ -149,14 +161,14 @@ struct ValueButton: View {
                     Text(verbatim: label).foregroundStyle(Color.soft)
                     Spacer(minLength: 0)
                 }
-                Text(verbatim: parameter.text + (label == nil && parameter.isKnown && parameter.model[parameter.channel].value(parameter.field) > 0 ? " dB" : "")).monospacedDigit()
+                Text(verbatim: text).monospacedDigit()
                     .foregroundStyle(parameter.isEnabled ? color : .soft)
             }
             .font(.system(size: size, weight: label == nil ? .semibold : .regular))
             .lineLimit(1)
             .minimumScaleFactor(0.9)
             .frame(maxWidth: .infinity)
-            .frame(height: label == nil ? 24 : 17)
+            .frame(height: height)
             .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())
@@ -244,25 +256,29 @@ private struct ValueEditor: View {
 struct ClipButton: View {
     let model: MixerModel
     let channels: [Channel]
+    /// The word does not fit in a strip.
+    var text = "!"
 
     var body: some View {
         let hasClipped = model.isConnected && channels.contains { model[$0].hasClipped }
         Button { channels.forEach(model.clearClip) } label: {
-            Text(verbatim: "CLIP").font(.system(size: 12, weight: .bold)).foregroundStyle(.white)
+            Text(verbatim: text).font(.system(size: 12, weight: .bold)).foregroundStyle(.white)
                 .frame(maxWidth: .infinity).frame(height: 24)
                 .background(RoundedRectangle(cornerRadius: 5).fill(Color.muteRed))
         }
         .buttonStyle(PressStyle())
-        .help("Azzera l'avviso")
+        .help("CLIP: il segnale ha raggiunto il massimo. Clic: azzera l'avviso")
+        .accessibilityLabel("CLIP")
         .opacity(hasClipped ? 1 : 0)
         .disabled(!hasClipped)
         .accessibilityHidden(!hasClipped)
     }
 }
 
-/// Muto, Solo, Mono, Stereo: filled when on.
+/// Mute, solo, mono: a letter or a symbol, filled when on.
 struct StripSwitch: View {
     let title: LocalizedStringKey
+    var letter: String?
     var symbol: String?
     let isOn: Bool
     let color: Color
@@ -272,23 +288,23 @@ struct StripSwitch: View {
     let action: () -> Void
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 6)
+        let shape = RoundedRectangle(cornerRadius: 5)
         Button(action: action) {
-            HStack(spacing: 4) {
+            Group {
                 if let symbol { Image(systemName: symbol) }
-                Text(title).lineLimit(1)
+                if let letter { Text(verbatim: letter) }
             }
-            .font(.system(size: 12, weight: .semibold))
+            .font(.system(size: 12, weight: .bold))
             .foregroundStyle(isOn ? Color.white : isEnabled ? .primary : .soft)
             .frame(maxWidth: .infinity)
-            .frame(height: 26)
+            .frame(height: 24)
             .background { if isOn { shape.fill(isEnabled ? color : .soft) } else if isEnabled { shape.fill(Color.control) } }
             .overlay { if !isOn { shape.strokeBorder(Color.edge, style: StrokeStyle(lineWidth: 1, dash: isEnabled ? [] : [3, 3])) } }
             .contentShape(shape)
         }
         .buttonStyle(PressStyle())
         .disabled(!isEnabled)
-        .help(help)
+        .help(Text(title) + Text(verbatim: ": ") + Text(help))
         .accessibilityLabel(Text(verbatim: owner) + Text(verbatim: ", ") + Text(title))
         .accessibilityValue(isOn ? Text("Acceso") : Text("Spento"))
         .accessibilityAddTraits(.isToggle)

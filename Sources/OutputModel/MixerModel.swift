@@ -64,6 +64,11 @@ public struct InputStrip: Identifiable, Equatable, Sendable {
     public var id: Int { number }
     public var channel: Channel { .line(number) }
     public var partner: Channel? { isLinked ? .line(number + 1) : nil }
+
+    public init(number: Int, isLinked: Bool) {
+        self.number = number
+        self.isLinked = isLinked
+    }
 }
 
 @MainActor
@@ -137,6 +142,27 @@ public final class MixerModel {
 
     /// The strips in solo: in the main mix all the others are silent.
     public var soloStrips: [InputStrip] { inputStrips.filter { self[$0.channel].isOn(.solo) } }
+
+    /// Not muted, and sent somewhere: to the speakers or, an input, to an output.
+    public func isOpen(_ channel: Channel) -> Bool {
+        let state = self[channel]
+        if state.isOn(.mute) || state.isDisabled { return false }
+        guard case .line = channel else { return state.value(.volume) > 0 }
+        return ([.volume] + Field.sends).contains { state.value($0) > 0 }
+    }
+
+    /// The open channel with the highest peak, nil if all are silent.
+    public func loudest(of ids: [Channel]) -> (channel: Channel, meter: Meter.Channel)? {
+        guard isConnected else { return nil }
+        var best: (channel: Channel, meter: Meter.Channel)?
+        for id in ids where isOpen(id) {
+            var meter = self[id].meter.left
+            // An input has one level only.
+            if case .line = id {} else if self[id].meter.right.held > meter.held { meter = self[id].meter.right }
+            if meter.held > max(Meter.floor, best?.meter.held ?? Meter.floor) { best = (id, meter) }
+        }
+        return best
+    }
 
     /// The parameter of an input that sets its level in a mix.
     public static func levelField(in mix: Channel) -> Field {

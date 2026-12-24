@@ -93,7 +93,6 @@
 "Finestra" = "Window";
 "I fader blu regolano quello che senti dalle casse." = "The blue faders set what you hear in the speakers.";
 "I fader regolano:" = "Faders set:";
-"I fader verdi regolano quanto di ogni ingresso va a %@, non quello che senti dalle casse." = "The green faders set how much of each input goes to %@, not what you hear in the speakers.";
 "Icona" = "Icon";
 "Il primo è quello che senti dalle casse. Gli altri: quanto di ogni ingresso va a quell'uscita" = "The first is what you hear in the speakers. The others: how much of each input goes to that output";
 "Incolla" = "Paste";
@@ -105,8 +104,6 @@
 "Mandata a Out 7/8" = "Send to Out 7/8";
 "Mandata al Loopback" = "Send to Loopback";
 "Media" = "Medium";
-"Mixer acceso" = "Mixer on";
-"Mixer spento" = "Mixer off";
 "Mixer spento: la scheda ignora questi comandi. Il Mac va dritto alle casse." = "Mixer off: the card ignores these controls. The Mac goes straight to the speakers.";
 "Modifica" = "Edit";
 "Mostra il Loopback" = "Show Loopback";
@@ -126,7 +123,6 @@
 "Scrivi un numero da 0 a 100." = "Type a number from 0 to 100.";
 "Scrivi un numero di dB, per esempio −6, oppure «spento»." = "Type a number of dB, for example −6, or “off”.";
 "Seleziona tutto" = "Select All";
-"Separa i due canali" = "Splits the two channels";
 "Silenzia questo ingresso" = "Mutes this input";
 "Silenzia questa uscita" = "Mutes this output";
 "Solo" = "Solo";
@@ -140,7 +136,6 @@
 "Torna al 100%" = "Back to 100%";
 "Torna al centro" = "Back to center";
 "Torna al valore standard" = "Back to the standard value";
-"Unisce i due canali vicini, 1 e 2, 3 e 4…" = "Links two neighbouring channels, 1 and 2, 3 and 4…";
 "Unisce sinistra e destra" = "Merges left and right";
 "Vale anche in Universal Control." = "Also changes in Universal Control.";
 "Valore" = "Value";
@@ -284,3 +279,25 @@
 "Video" = "Video";
 "Monitor da palco" = "Wedge Monitor";
 "Viola" = "Viola";
+
+/* Mixer groups */
+"%@. Clic: nome, icona e colore" = "%@. Click: name, icon and color";
+"%@. Clic: nome, icona, colore e coppia stereo" = "%@. Click: name, icon, color and stereo pair";
+"Aperto" = "Open";
+"Apri il gruppo" = "Open the group";
+"CLIP" = "CLIP";
+"CLIP: il segnale ha raggiunto il massimo. Clic: azzera l'avviso" = "CLIP: the signal reached the maximum. Click: clear the warning";
+"Casse" = "Main";
+"Chiudi il gruppo" = "Close the group";
+"Chiuso" = "Closed";
+"Coppia stereo con %@" = "Stereo pair with %@";
+"Fader:" = "Faders:";
+"I fader blu regolano le casse." = "The blue faders set the speakers.";
+"I fader verdi regolano quanto va a %@, non alle casse." = "The green faders set what goes to %@, not to the speakers.";
+"Ingressi" = "Inputs";
+"Livello del canale più forte tra quelli aperti. Clic: apri il gruppo" = "Level of the loudest channel among the open ones. Click: open the group";
+"Mandate" = "Sends";
+"Mostra in ogni ingresso quanto va a ciascuna uscita" = "Show in each input how much goes to each output";
+"Picco del canale più forte" = "Peak of the loudest channel";
+"USB" = "USB";
+"Uscite" = "Outputs";

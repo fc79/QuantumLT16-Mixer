@@ -1,5 +1,5 @@
-// The mixer window: inputs on the left (they scroll), outputs always in sight
-// on the right. A line above always says what the input faders set.
+// The mixer window: the channels in groups that open and close, the speakers
+// always in sight on the right. The line below says what the input faders set.
 
 import DaemonLink
 import OutputModel
@@ -8,44 +8,87 @@ import UCNetCore
 
 enum MixerSetting {
     static let colorize = "mixer.colorize", holdPeak = "mixer.holdPeak", showLoopback = "mixer.showLoopback", fall = "mixer.meterFall"
+    static let showSends = "mixer.showSends", inputsOpen = "mixer.open.inputs", usbOpen = "mixer.open.usb", outputsOpen = "mixer.open.outputs"
+}
+
+private enum StripSize {
+    static let width: CGFloat = 54, gap: CGFloat = 2, padding: CGFloat = 6
 }
 
 struct MixerView: View {
     let output: OutputModel
+    /// The width that shows everything and the least height, whenever they change.
+    var onSize: (CGSize) -> Void = { _ in }
     @AppStorage(MixerSetting.colorize) private var colorize = true
     @AppStorage(MixerSetting.holdPeak) private var holdPeak = true
     @AppStorage(MixerSetting.showLoopback) private var showLoopback = true
     @AppStorage(MixerSetting.fall) private var fall = 40.0
+    @AppStorage(MixerSetting.showSends) private var showSends = false
+    @AppStorage(MixerSetting.inputsOpen) private var inputsOpen = true
+    @AppStorage(MixerSetting.usbOpen) private var usbOpen = false
+    @AppStorage(MixerSetting.outputsOpen) private var outputsOpen = false
     @State private var isShowingSettings = false
+    /// The last ones known: without the card the window must not change width.
+    @State private var strips = (1...8).map { InputStrip(number: $0, isLinked: false) }
+        + stride(from: 9, to: Channel.lineCount, by: 2).map { InputStrip(number: $0, isLinked: true) }
+
+    static let minWidth: CGFloat = 450
+    /// In 1...16 are on the card, the others come from the Mac.
+    private static let analogInputs = 16
 
     private var model: MixerModel { output.mixer }
     private var outputs: [Channel] { showLoopback ? Channel.outputs : Array(Channel.outputs.dropLast()) }
+    private var inputs: [InputStrip] { strips.filter { $0.number <= Self.analogInputs } }
+    private var usb: [InputStrip] { strips.filter { $0.number > Self.analogInputs } }
+
+    // MARK: Widths
+
+    private var closedWidth: CGFloat { inputsOpen || usbOpen || outputsOpen ? 74 : 108 }
+    private func width(_ count: Int, isOpen: Bool) -> CGFloat {
+        (isOpen ? CGFloat(count) * (StripSize.width + StripSize.gap) - StripSize.gap : closedWidth) + 2 * StripSize.padding
+    }
+    /// With a line after each.
+    private var groupsWidth: CGFloat {
+        width(inputs.count, isOpen: inputsOpen) + width(usb.count, isOpen: usbOpen) + width(outputs.count, isOpen: outputsOpen) + 2
+    }
+    /// Each send takes 39 points more.
+    private var minHeight: CGFloat { 400 + (showSends ? CGFloat(outputs.count) * 39 : 0) }
+    private var idealWidth: CGFloat { max(Self.minWidth, groupsWidth + 1 + width(1, isOpen: true)) }
 
     var body: some View {
         VStack(spacing: 0) {
-            bar.padding(.horizontal, 16).padding(.vertical, 10)
-            messages
+            bar.padding(.horizontal, 10).padding(.vertical, 7)
             Divider()
             HStack(spacing: 0) {
                 ScrollView(.horizontal) {
-                    HStack(spacing: 6) {
-                        ForEach(model.inputStrips) { InputStripView(model: model, strip: $0, colorize: colorize, sends: outputs.count) }
+                    HStack(spacing: 0) {
+                        group("Ingressi", isOpen: $inputsOpen, channels: channels(inputs)) { inputStrips(inputs) }
+                        Divider()
+                        group("USB", isOpen: $usbOpen, channels: channels(usb)) { inputStrips(usb) }
+                        Divider()
+                        group("Uscite", isOpen: $outputsOpen, channels: outputs) {
+                            ForEach(outputs, id: \.self) { OutputStripView(model: model, channel: $0, colorize: colorize) }
+                        }
+                        .background(Color.edge.opacity(0.12))
                     }
-                    .padding(12)
                     .frame(maxHeight: .infinity)
                 }
-                .frame(minWidth: 220)
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(maxWidth: groupsWidth)
                 Divider()
-                HStack(spacing: 6) {
-                    ForEach(outputs, id: \.self) { OutputStripView(model: model, channel: $0, colorize: colorize) }
+                VStack(spacing: 4) {
+                    Text("Casse").font(.system(size: 13, weight: .bold)).frame(height: 24).accessibilityAddTraits(.isHeader)
                     OutputStripView(model: model, channel: .main, colorize: colorize)
                 }
-                .padding(12)
+                .padding(StripSize.padding).padding(.top, -2)
                 .frame(maxHeight: .infinity)
                 .background(Color.edge.opacity(0.12))
             }
+            .frame(maxWidth: .infinity)
+            Divider()
+            messages
         }
-        .frame(minWidth: 960, minHeight: 640)
+        .frame(minWidth: Self.minWidth, minHeight: minHeight)
         .background(Color(nsColor: .windowBackgroundColor))
         .disabled(output.question != nil)
         .overlay {
@@ -56,6 +99,8 @@ struct MixerView: View {
             }
         }
         .environment(\.appearsActive, true)
+        .onChange(of: model.isConnected ? model.inputStrips : nil, initial: true) { _, known in if let known { strips = known } }
+        .onChange(of: CGSize(width: idealWidth, height: minHeight), initial: true) { _, size in onSize(size) }
         .onChange(of: model.failureText) { _, text in
             if let text { AccessibilityNotification.Announcement(text).post() }
         }
@@ -63,24 +108,57 @@ struct MixerView: View {
         .onChange(of: showLoopback) { if !showLoopback, model.faderMix == .output(4) { model.faderMix = .main } }
     }
 
+    private func channels(_ strips: [InputStrip]) -> [Channel] { strips.flatMap { [$0.channel] + ($0.partner.map { [$0] } ?? []) } }
+
+    private func inputStrips(_ strips: [InputStrip]) -> some View {
+        ForEach(strips) { InputStripView(model: model, strip: $0, colorize: colorize, sends: showSends ? outputs.count : 0) }
+    }
+
+    /// A title that opens and closes it, then its strips or their summary.
+    private func group(_ title: LocalizedStringKey, isOpen: Binding<Bool>, channels: [Channel], @ViewBuilder strips: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Button { isOpen.wrappedValue.toggle() } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: isOpen.wrappedValue ? "chevron.down" : "chevron.right").font(.system(size: 10, weight: .bold)).frame(width: 11)
+                    Text(title).font(.system(size: 13, weight: .bold)).lineLimit(1).fixedSize()
+                }
+                .frame(height: 24)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PressStyle())
+            .help(isOpen.wrappedValue ? "Chiudi il gruppo" : "Apri il gruppo")
+            .accessibilityValue(isOpen.wrappedValue ? Text("Aperto") : Text("Chiuso"))
+            .accessibilityAddTraits(.isHeader)
+            if isOpen.wrappedValue {
+                HStack(spacing: StripSize.gap) { strips() }
+            } else {
+                ClosedGroup(model: model, channels: channels) { isOpen.wrappedValue = true }.frame(width: closedWidth)
+            }
+        }
+        .padding(StripSize.padding).padding(.top, -2)
+    }
+
     // MARK: Above the strips
 
     private func name(_ channel: Channel) -> String { model[channel].name.isEmpty ? "—" : model[channel].name }
 
     private var bar: some View {
-        HStack(spacing: 14) {
-            Text("I fader regolano:").font(.system(size: 13, weight: .semibold))
+        HStack(spacing: 8) {
+            Text("Fader:").font(.system(size: 13, weight: .semibold))
             Picker("I fader regolano:", selection: Binding(get: { model.faderMix }, set: { model.faderMix = $0 })) {
                 Text(verbatim: name(.main)).tag(Channel.main)
                 ForEach(outputs, id: \.self) { Text(verbatim: name($0)).tag($0) }
             }
-            .pickerStyle(.segmented).labelsHidden().fixedSize()
+            .labelsHidden().frame(width: 112)
             .help("Il primo è quello che senti dalle casse. Gli altri: quanto di ogni ingresso va a quell'uscita")
+            Toggle("Mandate", isOn: $showSends).toggleStyle(.button)
+                .help("Mostra in ogni ingresso quanto va a ciascuna uscita")
             mixMenu
             Spacer(minLength: 0)
-            Toggle(!model.isConnected ? "Mixer" : model.isMixerOn ? "Mixer acceso" : "Mixer spento", isOn: Binding(get: { model.isMixerOn }, set: { _ in output.toggleMixer() }))
+            Toggle("Mixer", isOn: Binding(get: { model.isMixerOn }, set: { _ in output.toggleMixer() }))
                 .toggleStyle(.switch).tint(.switchBlue)
-                .font(.system(size: 13, weight: .semibold))
+                .font(.system(size: 13, weight: .semibold)).fixedSize()
                 .disabled(!model.isConnected)
                 .accessibilityLabel("Mixer")
             Button { isShowingSettings = true } label: { Image(systemName: "gearshape") }
@@ -88,12 +166,11 @@ struct MixerView: View {
                 .accessibilityLabel("Aspetto del mixer")
                 .popover(isPresented: $isShowingSettings, arrowEdge: .bottom) { settings }
         }
-        .controlSize(.large)
     }
 
     private var mixMenu: some View {
         let mix = model[model.faderMix].name
-        return Menu("Copia mix") {
+        return Menu {
             Button("Copia i livelli di \(mix)") { model.copyMix(model.faderMix) }.disabled(!model.isConnected)
             if let copied = model.copiedMix {
                 Button("Incolla in \(mix) i livelli di \(model[copied.from].name)") { model.pasteMix(into: model.faderMix) }
@@ -101,8 +178,11 @@ struct MixerView: View {
             }
             Divider()
             Button("Annulla l'ultimo incolla") { model.undoPaste() }.disabled(!model.canUndoPaste)
+        } label: {
+            Image(systemName: "doc.on.doc")
         }
         .fixedSize()
+        .accessibilityLabel("Copia mix")
         .help("Copia i livelli di tutti gli ingressi da un mix a un altro")
     }
 
@@ -135,22 +215,22 @@ struct MixerView: View {
             let names = model.soloStrips.map { model[$0.channel].name }.formatted(.list(type: .and))
             message(Text("Solo attivo su \(names): gli altri canali non si sentono."), color: .warning, button: "Togli il solo") { model.clearSolo() }
         } else if model.faderMix != .main {
-            message(Text("I fader verdi regolano quanto di ogni ingresso va a \(model[model.faderMix].name), non quello che senti dalle casse."),
+            message(Text("I fader verdi regolano quanto va a \(model[model.faderMix].name), non alle casse."),
                     color: .sendGreenText, button: "Torna a \(name(.main))") { model.faderMix = .main }
         } else {
             // Always a line here: the strips must not move under the mouse.
-            message(Text("I fader blu regolano quello che senti dalle casse."), color: .soft, button: nil) {}
+            message(Text("I fader blu regolano le casse."), color: .soft, button: nil) {}
         }
     }
 
     private func message(_ text: Text, color: Color, button: LocalizedStringKey?, action: @escaping () -> Void) -> some View {
-        HStack(spacing: 12) {
-            text.font(.system(size: 13)).foregroundStyle(color).fixedSize(horizontal: false, vertical: true)
-            if let button { Button(button, action: action) }
+        HStack(spacing: 10) {
+            text.font(.system(size: 13)).foregroundStyle(color).lineLimit(2).help(text)
             Spacer(minLength: 0)
+            if let button { Button(button, action: action).fixedSize() }
         }
-        .frame(minHeight: 26)
-        .padding(.horizontal, 16).padding(.bottom, 8)
+        .frame(height: 36)
+        .padding(.horizontal, 10)
     }
 }
 
@@ -188,46 +268,30 @@ private struct InputStripView: View {
 
     var body: some View {
         let isMain = model.faderMix == .main
-        let color = isMain ? Color.faderBlue : .sendGreen
-        VStack(spacing: 7) {
+        VStack(spacing: 4) {
             ChannelHeader(model: model, channel: strip.channel, partner: strip.partner, colorize: colorize)
             ForEach(0..<sends, id: \.self) { i in
                 small(Field.sends[i], label: Self.sendNames[i], color: .sendGreen)
             }
-            Divider()
-            small(strip.isLinked ? .width : .pan, label: strip.isLinked ? String(localized: "Ampiezza") : "Pan", color: .faderBlue)
-            HStack(spacing: 4) {
-                StripSwitch(title: "Muto", isOn: channel.isOn(.mute), color: .muteRed, isEnabled: isEnabled,
+            small(strip.isLinked ? .width : .pan, label: nil, color: .faderBlue)
+            HStack(spacing: 2) {
+                StripSwitch(title: "Muto", letter: "M", isOn: channel.isOn(.mute), color: .muteRed, isEnabled: isEnabled,
                             owner: channel.spokenName, help: "Silenzia questo ingresso") { model.toggle(strip.channel, .mute) }
-                StripSwitch(title: "Solo", isOn: channel.isOn(.solo), color: .soloAmber, isEnabled: isEnabled,
+                StripSwitch(title: "Solo", letter: "S", isOn: channel.isOn(.solo), color: .soloAmber, isEnabled: isEnabled,
                             owner: channel.spokenName, help: "Fa sentire solo i canali in solo") { model.toggle(strip.channel, .solo) }
             }
-            StripSwitch(title: "Stereo", symbol: "link", isOn: strip.isLinked, color: .switchBlue, isEnabled: isEnabled,
-                        owner: channel.spokenName, help: strip.isLinked ? "Separa i due canali" : "Unisce i due canali vicini, 1 e 2, 3 e 4…"
-            ) { model.toggleLink(strip.number) }
-            ValueButton(parameter: parameter(model.faderField), size: 15, color: isMain ? .primary : .sendGreenText)
-            HStack(spacing: 8) {
-                StripFader(parameter: parameter(model.faderField), color: color)
-                VStack(spacing: 4) {
-                    ClipButton(model: model, channels: channels)
-                    StripMeter(model: model, channels: channels).frame(width: strip.isLinked ? 20 : 10)
-                }
-                .frame(width: 36)
-            }
-            .frame(minHeight: 130)
+            StripLane(parameter: parameter(model.faderField), channels: channels,
+                      color: isMain ? .faderBlue : .sendGreen, ink: isMain ? .primary : .sendGreenText)
         }
-        .padding(6)
-        .frame(width: 104)
-        .background(RoundedRectangle(cornerRadius: 9).fill(Color.edge.opacity(0.1)))
-        .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Color.edge.opacity(0.5)))
+        .modifier(StripFrame(isTarget: false))
         .help(Text(verbatim: channel.disabledHelp))
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text(verbatim: channel.spokenName))
     }
 
-    private func small(_ field: Field, label: String, color: Color) -> some View {
+    private func small(_ field: Field, label: String?, color: Color) -> some View {
         VStack(spacing: 0) {
-            ValueButton(parameter: parameter(field), label: label)
+            ValueButton(parameter: parameter(field), label: label, isShort: label != nil)
             StripSlider(parameter: parameter(field), color: color).frame(height: 18)
         }
     }
@@ -241,34 +305,100 @@ private struct OutputStripView: View {
     var body: some View {
         let state = model[channel]
         let isEnabled = model.canControl && !state.isDisabled
-        let parameter = Parameter(model: model, channel: channel, field: .volume, isEnabled: isEnabled)
-        VStack(spacing: 7) {
+        VStack(spacing: 4) {
             ChannelHeader(model: model, channel: channel, partner: nil, colorize: colorize)
-            HStack(spacing: 4) {
-                StripSwitch(title: "Muto", isOn: state.isOn(.mute), color: .muteRed, isEnabled: isEnabled,
+            HStack(spacing: 2) {
+                StripSwitch(title: "Muto", letter: "M", isOn: state.isOn(.mute), color: .muteRed, isEnabled: isEnabled,
                             owner: state.spokenName, help: "Silenzia questa uscita") { model.toggle(channel, .mute) }
-                StripSwitch(title: "Mono", isOn: state.isOn(.mono), color: .switchBlue, isEnabled: isEnabled,
+                StripSwitch(title: "Mono", symbol: "smallcircle.filled.circle", isOn: state.isOn(.mono), color: .switchBlue, isEnabled: isEnabled,
                             owner: state.spokenName, help: "Unisce sinistra e destra") { model.toggle(channel, .mono) }
             }
-            ValueButton(parameter: parameter, size: 15)
-            HStack(spacing: 8) {
-                StripFader(parameter: parameter, color: .faderBlue)
-                VStack(spacing: 4) {
-                    ClipButton(model: model, channels: [channel])
-                    StripMeter(model: model, channels: [channel]).frame(width: 20)
-                }
-                .frame(width: 36)
-            }
+            StripLane(parameter: Parameter(model: model, channel: channel, field: .volume, isEnabled: isEnabled), channels: [channel], color: .faderBlue)
         }
-        .padding(6)
-        .frame(width: 104)
-        .background(RoundedRectangle(cornerRadius: 9).fill(Color.edge.opacity(0.1)))
-        .overlay(RoundedRectangle(cornerRadius: 9)
-            .strokeBorder(channel == model.faderMix && channel != .main ? Color.sendGreen : .edge.opacity(channel == .main ? 1 : 0.5),
-                          lineWidth: channel == model.faderMix && channel != .main ? 2 : 1))
+        .modifier(StripFrame(isTarget: channel == model.faderMix && channel != .main))
         .help(Text(verbatim: state.disabledHelp))
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text(verbatim: state.spokenName))
+    }
+}
+
+/// The level, its fader and the meter.
+private struct StripLane: View {
+    let parameter: Parameter
+    let channels: [Channel]
+    let color: Color
+    var ink = Color.primary
+
+    var body: some View {
+        ValueButton(parameter: parameter, size: 13, height: 24, color: ink)
+        HStack(spacing: 0) {
+            StripFader(parameter: parameter, color: color)
+            VStack(spacing: 3) {
+                ClipButton(model: parameter.model, channels: channels)
+                StripMeter(model: parameter.model, channels: channels).frame(width: 14)
+            }
+            .frame(width: 24)
+        }
+        .frame(minHeight: 130)
+    }
+}
+
+private struct StripFrame: ViewModifier {
+    /// The output that the input faders are setting.
+    let isTarget: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .padding(2)
+            .frame(width: StripSize.width)
+            .background(RoundedRectangle(cornerRadius: 7).fill(Color.edge.opacity(0.1)))
+            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(isTarget ? Color.sendGreen : .edge.opacity(0.5), lineWidth: isTarget ? 2 : 1))
+    }
+}
+
+/// What must not be missed in a closed group: a solo, a clip, the loudest channel.
+private struct ClosedGroup: View {
+    let model: MixerModel
+    let channels: [Channel]
+    let open: () -> Void
+    @State private var loudest: Channel?
+
+    var body: some View {
+        let hasSolo = channels.contains { model[$0].isOn(.solo) }
+        VStack(spacing: 4) {
+            Text("Solo").font(.system(size: 12, weight: .bold)).foregroundStyle(.white)
+                .frame(maxWidth: .infinity).frame(height: 24)
+                .background(RoundedRectangle(cornerRadius: 5).fill(Color.soloAmber))
+                .opacity(hasSolo ? 1 : 0).accessibilityHidden(!hasSolo)
+            ClipButton(model: model, channels: channels, text: "CLIP")
+            GroupMeter(model: model, channels: channels, loudest: $loudest).frame(width: 14)
+            Text(verbatim: loudest.map(name) ?? "")
+                .font(.system(size: 12, weight: .semibold)).lineLimit(1).frame(height: 18)
+        }
+        .padding(4)
+        .frame(maxWidth: .infinity)
+        .background(RoundedRectangle(cornerRadius: 7).fill(Color.edge.opacity(0.1)))
+        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.edge.opacity(0.5)))
+        .contentShape(Rectangle())
+        .onTapGesture(perform: open)
+        .help("Livello del canale più forte tra quelli aperti. Clic: apri il gruppo")
+    }
+
+    /// The right channel of a pair has the name of its strip.
+    private func name(_ channel: Channel) -> String {
+        let strip = model.inputStrips.first { $0.partner == channel || $0.channel == channel }
+        let id = strip?.channel ?? channel, state = model[id]
+        return state.name == state.label ? model.shortLabel(id, partner: strip?.partner) : state.name
+    }
+}
+
+extension MixerModel {
+    /// The printed name: "In 9-10", "USB 1-2", "Out 3/4".
+    fileprivate func shortLabel(_ channel: Channel, partner: Channel?) -> String {
+        let label = self[channel].label.replacingOccurrences(of: "Loopback", with: "Loop")
+        guard let partner, let last = self[partner].label.split(separator: " ").last else { return label }
+        // A hyphen that does not break the line.
+        return last == "R" ? "Virtual L\u{2011}R" : "\(label)\u{2011}\(last)"
     }
 }
 
@@ -280,23 +410,19 @@ private struct ChannelHeader: View {
     let colorize: Bool
     @State private var isOpen = false
 
-    /// The printed name, short: "In 9-10", "USB 1-2", "Out 3/4".
-    private var label: String {
-        let label = model[channel].label
-        guard let partner, let last = model[partner].label.split(separator: " ").last else { return label }
-        return last == "R" ? "Virtual L-R" : "\(label)-\(last)"
-    }
-
     var body: some View {
         let state = model[channel]
         let color = colorize ? state.color : nil
         let ink = color.map(Color.ink) ?? .primary
         let emoji = ChannelIcon.emoji(for: state.icon)
         let hasName = state.name != state.label
+        let label = model.shortLabel(channel, partner: partner)
+        // On two lines when one would touch the borders.
+        let broken = label.count > 7 || label.hasPrefix("USB") ? label.replacingOccurrences(of: " ", with: "\n") : label
         Button { isOpen = true } label: {
-            VStack(spacing: 1) {
-                Text(verbatim: state.label.isEmpty ? "—" : hasName ? state.name : label)
-                    .font(.system(size: 13, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.92)
+            VStack(spacing: 0) {
+                Text(verbatim: state.label.isEmpty ? "—" : hasName ? state.name : emoji == nil ? broken : label)
+                    .font(.system(size: 12, weight: .semibold)).lineLimit(hasName || emoji != nil ? 1 : 2)
                 // Under a chosen name, the one printed on the card.
                 if hasName || emoji != nil {
                     Text(verbatim: [emoji, hasName ? label : nil].compactMap { $0 }.joined(separator: " "))
@@ -304,16 +430,17 @@ private struct ChannelHeader: View {
                 }
             }
             .foregroundStyle(ink)
-            .padding(.horizontal, 4)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 1)
             .frame(maxWidth: .infinity)
-            .frame(height: 42)
-            .background(RoundedRectangle(cornerRadius: 6).fill(color.map(Color.init(channel:)) ?? Color.control))
-            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.edge.opacity(0.6)))
+            .frame(height: 34)
+            .background(RoundedRectangle(cornerRadius: 5).fill(color.map(Color.init(channel:)) ?? Color.control))
+            .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Color.edge.opacity(0.6)))
             .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())
         .disabled(!model.isConnected)
-        .help("Clic: cambia nome, icona e colore")
+        .help(channel.isOutput ? "\(state.spokenName). Clic: nome, icona e colore" : "\(state.spokenName). Clic: nome, icona, colore e coppia stereo")
         .accessibilityLabel(Text("\(state.spokenName): nome, icona e colore"))
         .popover(isPresented: $isOpen, arrowEdge: .bottom) { ChannelEditor(model: model, channel: channel, close: { isOpen = false }) }
     }
@@ -333,4 +460,8 @@ extension Color {
         }
         return 0.2126 * linear(0) + 0.7152 * linear(8) + 0.0722 * linear(16) > 0.179 ? .black : .white
     }
+}
+
+extension Channel {
+    fileprivate var isOutput: Bool { if case .line = self { false } else { true } }
 }
