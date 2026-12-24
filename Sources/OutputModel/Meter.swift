@@ -26,6 +26,8 @@ public struct Meter: Equatable, Sendable {
 
     public static let floor = -60.0
     static let hold: TimeInterval = 1.5
+    /// The card sends no level above 0 dB: this is as high as it gets.
+    static let full = -0.001
 
     public private(set) var left = Channel()
     public private(set) var right = Channel()
@@ -46,7 +48,7 @@ public struct Meter: Equatable, Sendable {
         last = now
         for (path, value) in [(\Meter.left, peaks?.left), (\Meter.right, peaks?.right)] {
             let decibels = value.map { $0 > 0 ? 20 * log10(Double($0)) : Self.floor } ?? Self.floor
-            if decibels >= -0.001 { hasClipped = true }
+            if decibels >= Self.full { hasClipped = true }
             var channel = self[keyPath: path]
             channel.level = max(Self.floor, min(0, decibels), channel.level - style.fall * elapsed)
             if !style.holdsPeak || channel.level >= channel.held || now - channel.heldAt > Self.hold {

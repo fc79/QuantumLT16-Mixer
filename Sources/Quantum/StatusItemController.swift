@@ -10,6 +10,7 @@ import SwiftUI
 final class StatusItemController: NSObject, NSPopoverDelegate {
     private let model: OutputModel
     private let login = LoginItem()
+    private let screen = MixerScreen()
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let popover = NSPopover()
     private var escape: Any?
@@ -19,7 +20,7 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
     init(model: OutputModel) {
         self.model = model
         super.init()
-        let host = MixerHost(rootView: MixerView(output: model, login: login) { [weak self] size in
+        let host = MixerHost(rootView: MixerView(output: model, login: login, screen: screen) { [weak self] size in
             // Not while SwiftUI is updating the view.
             DispatchQueue.main.async {
                 self?.size = size
@@ -103,19 +104,23 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
     }
 
     func popoverDidClose(_ notification: Notification) {
+        screen.showsSettings = false
         model.setVisible(false)
         statusItem.button?.highlight(false)
         escape.map(NSEvent.removeMonitor)
         escape = nil
     }
 
-    /// Esc answers a question first, then closes.
+    /// Esc closes the settings, or answers a question, or closes the mixer. A
+    /// name or a value being typed takes it by itself.
     private func installEscape() {
         guard escape == nil else { return }
         escape = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             nonisolated(unsafe) let event = event
             let swallow = MainActor.assumeIsolated {
-                guard let self, event.keyCode == 53, let window = self.panelWindow, event.window === window,
+                guard let self, event.keyCode == 53 else { return false }
+                if self.screen.showsSettings { self.screen.showsSettings = false; return true }
+                guard let window = self.panelWindow, event.window === window,
                       !self.hasInnerPopover else { return false }
                 if self.model.question != nil { self.model.answer(false) } else { self.popover.close() }
                 return true

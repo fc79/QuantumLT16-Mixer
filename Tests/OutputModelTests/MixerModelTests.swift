@@ -256,6 +256,44 @@ struct MixerModelTests {
         #expect(!model[.line(7)].hasClipped)
         model.stop()
     }
+
+    @Test func anOutputTellsByHowMuchItClipped() async {
+        #expect(await eventually { model.isConnected })
+        // The music, -8 dB at most, raised by 10 twice.
+        for path in ["line/ch17/volume", "line/ch18/volume", "main/ch1/volume"] { daemon.change(path, to: 1) }
+        for n in 1...16 { daemon.change("line/ch\(n)/mute", to: 1) }
+        #expect(await eventually { model[.line(16)].isOn(.mute) && model[.main].decibels(.volume) == 10 })
+        model.setVisible(true)
+        #expect(await eventually { abs((model[.main].excess ?? 0) - 12) < 0.3 })
+        #expect(model[.main].hasClipped && model[.output(1)].excess == nil && model[.line(17)].excess == nil)
+        daemon.change("main/ch1/volume", to: 0.2)
+        #expect(await eventually { model[.main].decibels(.volume) < -31 })
+        #expect(model[.main].excess != nil)  // until cleared
+        try? await Task.sleep(for: .milliseconds(100))
+        model.clearClip(.main)
+        try? await Task.sleep(for: .milliseconds(700))
+        #expect(!model[.main].hasClipped && model[.main].excess == nil)
+        model.stop()
+    }
+
+    @Test func sumsTheWorstCase() async {
+        #expect(await eventually { model.isConnected })
+        for path in ["line/ch1/pan", "line/ch2/pan"] { daemon.change(path, to: 0) }
+        #expect(await eventually { model[.line(2)].value(.pan) == 0 })
+        func sum(_ levels: [Int: Float], in mix: Channel = .main) -> Double { model.loudestSum(in: mix, Peaks(lines: levels)) }
+        #expect(abs(sum([1: 1])) < 0.05)
+        #expect(abs(sum([1: 1, 2: 1]) - 6.02) < 0.05)
+        #expect(abs(sum([3: 1]) + 3.01) < 0.05)  // in the center
+        #expect(abs(sum([17: 1, 18: 1])) < 0.05)  // left and right do not add up
+        #expect(sum([1: 1], in: .output(1)) == FaderScale.minDecibels)  // not sent there
+        model.toggle(.line(1), .mute)
+        #expect(await eventually { model[.line(1)].isOn(.mute) })
+        #expect(abs(sum([1: 1, 2: 1])) < 0.05)
+        model.toggle(.line(3), .solo)
+        #expect(await eventually { model[.line(3)].isOn(.solo) })
+        #expect(abs(sum([1: 1, 2: 1, 3: 1]) + 3.01) < 0.05)
+        model.stop()
+    }
 }
 
 @Suite("Typed values")

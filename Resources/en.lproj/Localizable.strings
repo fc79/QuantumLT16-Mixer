@@ -40,6 +40,7 @@
 "macOS non ha accettato la modifica. Riprova." = "macOS did not accept the change. Try again.";
 
 "Impostazioni" = "Settings";
+"CLIP: abbassa di %@ dB per stare sotto il massimo (calcolo, caso peggiore). Clic: azzera l'avviso" = "CLIP: lower by %@ dB to stay below the maximum (computed, worst case). Click: clear the warning";
 
 /* Mixer */
 "%@: nome, icona e colore" = "%@: name, icon and color";

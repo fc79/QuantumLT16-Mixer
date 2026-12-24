@@ -182,23 +182,15 @@ struct ValueButton: View {
 /// A popover does not always take the keyboard by itself: what is typed would
 /// go to the mixer behind.
 struct TakesKeyboard: NSViewRepresentable {
-    var done: () -> Void = {}
-    /// Where no text field answers to Esc.
-    var escape: (() -> Void)?
+    let done: () -> Void
 
     final class Anchor: NSView {
         var done: () -> Void = {}
-        var escape: (() -> Void)?
-        override var acceptsFirstResponder: Bool { escape != nil }
-        override func keyDown(with event: NSEvent) {
-            if event.keyCode == 53, let escape { escape() } else { super.keyDown(with: event) }
-        }
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             DispatchQueue.main.async { [weak self] in
                 guard let self, let window = self.window else { return }
                 window.makeKey()
-                if self.escape != nil { window.makeFirstResponder(self) }
                 self.done()
             }
         }
@@ -207,7 +199,6 @@ struct TakesKeyboard: NSViewRepresentable {
     func makeNSView(context: Context) -> Anchor {
         let view = Anchor()
         view.done = done
-        view.escape = escape
         return view
     }
     func updateNSView(_ view: Anchor, context: Context) {}
@@ -261,23 +252,29 @@ private struct ValueEditor: View {
     }
 }
 
-/// Lights up when a peak reached the maximum, until clicked.
+/// Lights up when a peak reached the maximum, until clicked. For an output, by
+/// how much, if the sum of its channels tells.
 struct ClipButton: View {
     let model: MixerModel
     let channels: [Channel]
-    /// The word does not fit in a strip.
-    var text = "!"
+    /// In a strip the word does not fit.
+    var isGroup = false
 
     var body: some View {
         let hasClipped = model.isConnected && channels.contains { model[$0].hasClipped }
+        let excess = channels.compactMap { model[$0].excess }.max().map(Format.decibels)
         Button { channels.forEach(model.clearClip) } label: {
-            Text(verbatim: text).font(.system(size: 12, weight: .bold)).foregroundStyle(.white)
+            Text(verbatim: excess.map { isGroup ? "CLIP \($0)" : $0 } ?? (isGroup ? "CLIP" : "!"))
+                .font(.system(size: 12, weight: .bold)).monospacedDigit().foregroundStyle(.white)
+                .lineLimit(1).minimumScaleFactor(0.9)
                 .frame(maxWidth: .infinity).frame(height: 24)
                 .background(RoundedRectangle(cornerRadius: 5).fill(Color.muteRed))
         }
         .buttonStyle(PressStyle())
-        .help("CLIP: il segnale ha raggiunto il massimo. Clic: azzera l'avviso")
+        .help(excess.map { "CLIP: abbassa di \(String($0.dropFirst())) dB per stare sotto il massimo (calcolo, caso peggiore). Clic: azzera l'avviso" }
+            ?? "CLIP: il segnale ha raggiunto il massimo. Clic: azzera l'avviso")
         .accessibilityLabel("CLIP")
+        .accessibilityValue(Text(verbatim: excess.map { "\($0) dB" } ?? ""))
         .opacity(hasClipped ? 1 : 0)
         .disabled(!hasClipped)
         .accessibilityHidden(!hasClipped)

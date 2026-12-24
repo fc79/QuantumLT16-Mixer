@@ -28,6 +28,11 @@ public final class MixerChannel: Identifiable {
     /// Not observed, as it moves all the time: see `MixerModel.onMeters`.
     @ObservationIgnored public fileprivate(set) var meter = Meter()
     public fileprivate(set) var hasClipped = false
+    /// Of an output that clipped: how many dB to lower it, at most. Computed, as
+    /// the card does not tell; nil if the sum of the channels does not explain it.
+    public fileprivate(set) var excess: Double?
+    /// The last sum close to the maximum: the card may say later that it clipped.
+    @ObservationIgnored fileprivate var lastSum: (decibels: Double, at: TimeInterval)?
 
     fileprivate init(_ id: Channel) { self.id = id }
 
@@ -48,6 +53,11 @@ public final class MixerChannel: Identifiable {
     /// Where to draw it, 0...1.
     public func position(_ field: Field) -> Float { targets[field] ?? value(field) }
     public func decibels(_ field: Field) -> Double { FaderScale.decibels(at: value(field)) }
+
+    fileprivate func raiseExcess(to decibels: Double) {
+        // Less would be written as 0.
+        if decibels >= 0.05, decibels > excess ?? 0 { excess = decibels }
+    }
 
     fileprivate func forget() {
         numbers = [:]
@@ -229,6 +239,7 @@ public final class MixerModel {
         } else if key == "clip", value >= 0.5 {
             channel.meter.markClip()
             channel.hasClipped = true
+            if let sum = channel.lastSum, ProcessInfo.processInfo.systemUptime - sum.at < 0.5 { channel.raiseExcess(to: sum.decibels) }
         }
     }
 
@@ -525,10 +536,39 @@ public final class MixerModel {
             case .main: peaks?.main
             }
             channel.meter.update(new, at: now, style: meterStyle)
+            if let peaks, let new { sumChannels(into: channel, peaks, reaching: max(new.left, new.right), at: now) }
             if channel.meter.hasClipped != channel.hasClipped { channel.hasClipped = channel.meter.hasClipped }
         }
         meterViews.removeAll { $0.owner == nil }
         meterViews.forEach { $0.update() }
+    }
+
+    private func sumChannels(into output: MixerChannel, _ peaks: Peaks, reaching peak: Float, at now: TimeInterval) {
+        if case .line = output.id { return }
+        guard peak > 0.9 else { return }
+        let sum = loudestSum(in: output.id, peaks)
+        output.lastSum = (sum, now)
+        if 20 * log10(Double(peak)) >= Meter.full { output.raiseExcess(to: sum) }
+    }
+
+    /// The level an output would reach, in dB, if the peaks of all its channels
+    /// fell together: the worst case. Exact with one channel only.
+    /// Pan of constant power, -3 dB in the center, as measured on an HD 8; on
+    /// the LT 16 checked at the far left and right.
+    func loudestSum(in mix: Channel, _ peaks: Peaks) -> Double {
+        let field = Self.levelField(in: mix), output = self[mix]
+        let hasSolo = mix == .main && (1...Channel.lineCount).contains { self[.line($0)].isOn(.solo) }
+        var left = 0.0, right = 0.0
+        for n in 1...Channel.lineCount {
+            let channel = self[.line(n)]
+            guard channel.value(field) > 0, !channel.isOn(.mute), !channel.isDisabled, !hasSolo || channel.isOn(.solo) else { continue }
+            let level = Double(peaks.line(n)) * pow(10, channel.decibels(field) / 20)
+            let angle = Double(channel.value(.pan)) * .pi / 2
+            left += level * cos(angle)
+            right += level * sin(angle)
+        }
+        guard max(left, right) > 0, output.value(.volume) > 0, !output.isOn(.mute) else { return FaderScale.minDecibels }
+        return 20 * log10(max(left, right)) + output.decibels(.volume)
     }
 
     private struct MeterView {
@@ -544,6 +584,7 @@ public final class MixerModel {
     public func clearClip(_ channel: Channel) {
         self[channel].meter.clearClip()
         self[channel].hasClipped = false
+        self[channel].excess = nil
     }
 }
 

@@ -15,9 +15,17 @@ private enum StripSize {
     static let width: CGFloat = 54, gap: CGFloat = 2, padding: CGFloat = 6
 }
 
+/// What the key monitor of the popover has to close.
+@MainActor
+@Observable
+final class MixerScreen {
+    var showsSettings = false
+}
+
 struct MixerView: View {
     let output: OutputModel
     let login: LoginItem
+    @Bindable var screen: MixerScreen
     /// The size that shows everything, whenever it changes.
     var onSize: (CGSize) -> Void = { _ in }
     @AppStorage(MixerSetting.colorize) private var colorize = true
@@ -28,7 +36,6 @@ struct MixerView: View {
     @AppStorage(MixerSetting.inputsOpen) private var inputsOpen = true
     @AppStorage(MixerSetting.usbOpen) private var usbOpen = false
     @AppStorage(MixerSetting.outputsOpen) private var outputsOpen = false
-    @State private var isShowingSettings = false
     /// The last ones known: without the card the width must not change.
     @State private var strips = (1...8).map { InputStrip(number: $0, isLinked: false) }
         + stride(from: 9, to: Channel.lineCount, by: 2).map { InputStrip(number: $0, isLinked: true) }
@@ -167,10 +174,10 @@ struct MixerView: View {
                 .font(.system(size: 13, weight: .semibold)).fixedSize()
                 .disabled(!model.isConnected)
                 .accessibilityLabel("Mixer")
-            Button { isShowingSettings = true } label: { Image(systemName: "gearshape") }
+            Button { screen.showsSettings = true } label: { Image(systemName: "gearshape") }
                 .help("Impostazioni")
                 .accessibilityLabel("Impostazioni")
-                .popover(isPresented: $isShowingSettings, arrowEdge: .bottom) { settings }
+                .popover(isPresented: $screen.showsSettings, arrowEdge: .bottom) { settings }
         }
     }
 
@@ -221,7 +228,6 @@ struct MixerView: View {
         }
         .padding(16)
         .frame(width: 270)
-        .background(TakesKeyboard(escape: { isShowingSettings = false }))
     }
 
     private func note(_ text: LocalizedStringKey) -> some View {
@@ -370,10 +376,12 @@ private struct StripLane: View {
 
     var body: some View {
         ValueButton(parameter: parameter, size: 13, height: 24, color: ink)
+        // The number of an output needs the whole width.
+        if parameter.channel.isOutput { ClipButton(model: parameter.model, channels: channels) }
         HStack(spacing: 0) {
             StripFader(parameter: parameter, color: color)
             VStack(spacing: 3) {
-                ClipButton(model: parameter.model, channels: channels)
+                if !parameter.channel.isOutput { ClipButton(model: parameter.model, channels: channels) }
                 StripMeter(model: parameter.model, channels: channels).frame(width: 14)
             }
             .frame(width: 24)
@@ -409,7 +417,7 @@ private struct ClosedGroup: View {
                 .frame(maxWidth: .infinity).frame(height: 24)
                 .background(RoundedRectangle(cornerRadius: 5).fill(Color.soloAmber))
                 .opacity(hasSolo ? 1 : 0).accessibilityHidden(!hasSolo)
-            ClipButton(model: model, channels: channels, text: "CLIP")
+            ClipButton(model: model, channels: channels, isGroup: true)
             GroupMeter(model: model, channels: channels, loudest: $loudest).frame(width: 14)
             Text(verbatim: loudest.map(name) ?? "")
                 .font(.system(size: 12, weight: .semibold)).lineLimit(1).frame(height: 18)

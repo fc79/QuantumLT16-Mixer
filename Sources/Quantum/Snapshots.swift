@@ -31,7 +31,8 @@ enum Snapshots {
             $0.mixer.setIcon(.output(1), to: "other/headphones")
         }
         let (inputs, usb, outputs) = (MixerSetting.inputsOpen, MixerSetting.usbOpen, MixerSetting.outputsOpen)
-        let solo: (FakeDaemon) -> Void = { changes($0); $0.change("line/ch3/solo", to: 1); $0.change("line/ch1/clip", to: 1) }
+        let solo: (FakeDaemon) -> Void = { changes($0); $0.change("line/ch3/solo", to: 1); $0.change("line/ch1/clip", to: 1)
+            $0.change("line/ch3/volume", to: 1); $0.change("main/ch1/volume", to: 1); $0.change("aux/ch4/volume", to: 1); $0.change("line/ch17/aux4", to: 1) }
         shot("mixer", folder, prepare: changes, act: name)
         shot("mixer-all", folder, settings: [usb: true, outputs: true], prepare: solo, act: name)
         shot("mixer-dark-sends", folder, dark: true, settings: [outputs: true, MixerSetting.showSends: true],
@@ -65,7 +66,7 @@ enum Snapshots {
         model.start()
         model.setVisible(true)
         var size: CGSize?
-        let content = view?(model) ?? AnyView(MixerView(output: model, login: LoginItem(showing: .on)) { size = $0 })
+        let content = view?(model) ?? AnyView(MixerView(output: model, login: LoginItem(showing: .on), screen: MixerScreen()) { size = $0 })
         let host = NSHostingView(rootView: content.background(Color(nsColor: .windowBackgroundColor)))
         let window = NSWindow(contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: false)
         window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)

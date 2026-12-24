@@ -93,6 +93,13 @@ public struct Peaks: Equatable, Sendable {
         StereoPeaks(left: outputs[2 * number - 2], right: outputs[2 * number - 1])
     }
 
+    /// Only inputs, by number; the others are silent.
+    public init(lines: [Int: Float]) {
+        self.lines = (1...Channel.lineCount).map { lines[$0] ?? 0 }
+        outputs = Array(repeating: 0, count: 2 * Channel.outputCount)
+        main = StereoPeaks(left: 0, right: 0)
+    }
+
     /// The highest of the two, value by value.
     public mutating func merge(_ other: Peaks) {
         for i in lines.indices { lines[i] = max(lines[i], other.lines[i]) }

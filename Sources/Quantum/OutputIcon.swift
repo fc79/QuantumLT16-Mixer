@@ -1,4 +1,4 @@
-// The menu bar icon, The shape tells the state, never
+// The menu bar icon. The shape tells the state, never
 // the color: two speakers (stereo), one (mono), two crossed out (muted), a
 // dashed box with an exclamation mark (card not connected).
 // Drawn on the 22 x 20 grid of docs/mockup/index.html.
