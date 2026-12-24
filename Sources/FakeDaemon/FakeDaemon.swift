@@ -141,12 +141,25 @@ public final class FakeDaemon: @unchecked Sendable {
     /// Every write received, as "path=value".
     public var received: [String] { queue.sync { writes } }
     public var clientCount: Int { queue.sync { clients.count } }
+    /// Subscribers without a meter port: the real daemon's memory grows with them.
+    public var clientsWithoutMeterPort: Int { queue.sync { clients.count { $0.subscribed && $0.meterPort == nil } } }
     public func setConfirms(_ on: Bool) { queue.sync { confirms = on } }
     /// For `LinkSettings.findPorts`.
     public var ports: [UInt16] { queue.sync { isListed && listener != nil ? [port] : [] } }
     public func setListed(_ on: Bool) { queue.sync { isListed = on } }
     public func remove(_ path: String) { queue.sync { state[path] = nil } }
     public func dropConnections() { queue.sync { clients = [] } }
+
+    /// As after 6 seconds without a keep-alive: the connections stay open, silent.
+    public func loseSubscriptions() {
+        queue.sync {
+            let json = Data(#"{"id": "SubscriptionLost"}"#.utf8)
+            for client in clients where client.subscribed {
+                send("JM", withUnsafeBytes(of: UInt32(json.count).littleEndian) { Data($0) } + json, to: client)
+                client.subscribed = false
+            }
+        }
+    }
 
     /// A change made elsewhere: Universal Control, or the Direct button.
     public func change(_ path: String, to value: Double) {
@@ -185,7 +198,7 @@ public final class FakeDaemon: @unchecked Sendable {
             switch change {
             case .change(let path, let value): writes.append("\(path)=" + (message.code == "PC" ? "\(UInt32(value))" : "\(Float(value))"))
             case .text(let path, let value): writes.append("\(path)=\(value)")
-            case .state: return
+            case .state, .subscriptionLost: return
             }
             guard confirms else { return }
             // The real one takes up to 50 ms: later writes overtake the echo.
@@ -207,7 +220,7 @@ public final class FakeDaemon: @unchecked Sendable {
                 texts[path] = value
                 broadcast(path)
             }
-        case .state:
+        case .state, .subscriptionLost:
             break
         }
     }

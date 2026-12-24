@@ -128,6 +128,17 @@ struct DaemonLinkTests {
         link.stop()
     }
 
+    @Test func subscribesAgainWhenTheDaemonForgetsIt() async {
+        let link = makeLink()
+        #expect(await eventually { events.statuses.last == .connected })
+        daemon.loseSubscriptions()
+        #expect(await eventually { events.statuses == [.searching, .connected, .searching, .connected] })
+        daemon.change("main/ch1/mute", to: 1)
+        #expect(await eventually { events.all.contains(.change(path: "main/ch1/mute", value: 1)) })
+        #expect(daemon.received == [])
+        link.stop()
+    }
+
     @Test func followsTheCable() async {
         let searches = OSAllocatedUnfairLock(initialState: 0)
         let daemon = daemon
@@ -209,16 +220,20 @@ struct DaemonLinkTests {
     @Test func metersOnlyWhileWanted() async {
         let link = makeLink()
         #expect(await eventually { events.statuses.last == .connected })
-        #expect(daemon.clientCount == 1)
+        #expect(daemon.clientsWithoutMeterPort == 0)
+        try? await Task.sleep(for: .milliseconds(100))  // packets nobody reads
         #expect(link.takePeaks() == nil)
         link.setMetersEnabled(true)
         var peaks: Peaks?
         #expect(await eventually { peaks = link.takePeaks() ?? peaks; return (peaks?.main.left ?? 0) > 0.05 })
         #expect((peaks?.line(17) ?? 0) > (peaks?.line(18) ?? 1))
+        #expect(daemon.clientCount == 1)
         link.setMetersEnabled(false)
-        #expect(await eventually { daemon.clientCount == 1 })
+        try? await Task.sleep(for: .milliseconds(100))
         #expect(link.takePeaks() == nil)
         #expect(events.statuses.last == .connected)
+        link.setMetersEnabled(true)
+        #expect(await eventually { link.takePeaks() != nil })
         link.stop()
     }
 }

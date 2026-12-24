@@ -16,9 +16,13 @@ package final class Socket: @unchecked Sendable {
 
     deinit { close(descriptor) }
 
-    package static func udp() -> Socket? {
+    /// `receiveBuffer`: bytes that can wait to be read; the rest is dropped.
+    package static func udp(receiveBuffer: Int32? = nil) -> Socket? {
         let fd = socket(AF_INET, SOCK_DGRAM, 0)
         guard fd >= 0 else { return nil }
+        if var receiveBuffer {
+            setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &receiveBuffer, socklen_t(MemoryLayout<Int32>.size))
+        }
         let result = Socket(fd)
         return result.bindToAnyPort() ? result : nil
     }

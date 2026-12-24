@@ -8,6 +8,8 @@ public enum Incoming: Equatable, Sendable {
     /// A color is a number too: 0xAABBGGRR.
     case change(path: String, value: Double)
     case text(path: String, value: String)
+    /// No more changes will come: the daemon heard no keep-alive for 6 seconds.
+    case subscriptionLost
 
     /// Nil for messages the app does not need, or cannot read.
     public init?(_ message: Message) {
@@ -31,6 +33,8 @@ public enum Incoming: Equatable, Sendable {
             let value = message.code == "PC" ? Double(rest.u32LE(at: 0)) : Double(rest.floatLE(at: 0))
             guard value.isFinite else { return nil }
             self = .change(path: path, value: value)
+        case "JM" where message.payload.range(of: Data("\"SubscriptionLost\"".utf8)) != nil:
+            self = .subscriptionLost
         default:
             return nil
         }

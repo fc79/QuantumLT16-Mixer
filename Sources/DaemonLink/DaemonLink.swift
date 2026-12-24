@@ -4,8 +4,10 @@
 // Everything runs on one serial queue; events are delivered on it. Without the
 // card nothing runs at all: macOS tells when it is plugged in.
 //
-// Meters use a second connection, open only while they are wanted: the daemon
-// sends about 350 packets a second for as long as the connection lives.
+// The daemon prepares about 350 meter packets a second for every subscriber, and
+// piles them up in its memory if it has no port to send them to (measured on 24
+// December 2026: about 130 MB an hour). So the port is always given, but read only
+// while the meters are wanted: macOS drops what nobody reads.
 
 import Foundation
 import UCNetCore
@@ -77,7 +79,7 @@ public final class DaemonLink: @unchecked Sendable {
     private var texts: [String: String] = [:]
     private var lastID = 0
     private var wantsMeters = false
-    private var meterControl: SocketChannel?
+    private var meterSocket: Socket?
     private var meterInput: SocketChannel?
 
     private let peaks = OSAllocatedUnfairLock<Peaks?>(initialState: nil)
@@ -205,8 +207,7 @@ public final class DaemonLink: @unchecked Sendable {
     private func tick() {
         if let endpoint, let control, status == .connected {
             guard send(.keepAlive, on: control, to: endpoint) else { return lostConnection() }
-            if let meterControl, !send(.keepAlive, on: meterControl, to: endpoint) { closeMeters() }
-            return updateMeters()
+            return
         }
         guard control == nil, search == nil, status != .unsupported else { return }  // waiting for an answer
         guard settings.isServiceInstalled() else { return report(.serviceMissing) }
@@ -266,7 +267,9 @@ public final class DaemonLink: @unchecked Sendable {
         endpoint = target
         let channel = SocketChannel(socket, on: queue) { [weak self] read in self?.received(read) }
         control = channel
-        guard send(.subscribe(clientName: "Quantum"), on: channel, to: target) else { return lostConnection() }
+        meterSocket = Socket.udp(receiveBuffer: 16384)
+        guard let meterSocket, send(.meterPort(meterSocket.port), on: channel, to: target),
+              send(.subscribe(clientName: "Quantum"), on: channel, to: target) else { return lostConnection() }
         queue.asyncAfter(deadline: .now() + settings.answerTimeout) { [weak self, weak channel] in
             guard let self, let channel, self.control === channel, self.status != .connected else { return }
             self.lostConnection()
@@ -304,6 +307,8 @@ public final class DaemonLink: @unchecked Sendable {
                 texts[path] = value
                 confirm(path)
                 onEvent(.text(path: path, value: value))
+            case .subscriptionLost:
+                return lostConnection()  // the next tick connects again
             case nil:
                 break
             }
@@ -326,9 +331,10 @@ public final class DaemonLink: @unchecked Sendable {
     }
 
     private func disconnect() {
-        closeMeters()
+        stopReadingMeters()
         if let control, let endpoint { _ = send(.unsubscribe, on: control, to: endpoint) }
         control = nil
+        meterSocket = nil
         search = nil
         endpoint = nil
         pending = [:]
@@ -338,26 +344,18 @@ public final class DaemonLink: @unchecked Sendable {
     // MARK: Meters
 
     private func updateMeters() {
-        guard wantsMeters, status == .connected, let endpoint else { return closeMeters() }
-        guard meterControl == nil, let input = Socket.udp(), let socket = Socket.connect(port: endpoint.port)
-        else { return }
-        meterInput = SocketChannel(input, on: queue) { [weak self] read in
+        guard wantsMeters, status == .connected, let meterSocket else { return stopReadingMeters() }
+        guard meterInput == nil else { return }
+        while case .data = meterSocket.read() {}  // left from when nobody was reading
+        meterInput = SocketChannel(meterSocket, on: queue) { [weak self] read in
             guard case .data(let packet) = read, let new = Peaks(packet: packet) else { return }
             self?.peaks.withLock { value in
                 if value == nil { value = new } else { value?.merge(new) }
             }
         }
-        let channel = SocketChannel(socket, on: queue) { [weak self] read in
-            if case .closed = read { self?.closeMeters() }  // retried at the next tick
-        }
-        meterControl = channel
-        if !send(.meterPort(input.port), on: channel, to: endpoint)
-            || !send(.subscribe(clientName: "Quantum meters"), on: channel, to: endpoint) { closeMeters() }
     }
 
-    private func closeMeters() {
-        if let meterControl, let endpoint { _ = send(.unsubscribe, on: meterControl, to: endpoint) }
-        meterControl = nil
+    private func stopReadingMeters() {
         meterInput = nil
         peaks.withLock { $0 = nil }
     }
