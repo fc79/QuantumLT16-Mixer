@@ -89,6 +89,26 @@ struct MixerModelTests {
         model.stop()
     }
 
+    @Test func linkingNeverMakesALevelJumpUp() async {
+        daemon.change("line/ch6/volume", to: 0)
+        #expect(await eventually { model.isConnected })
+        let start = Date()
+        model.toggleLink(5)
+        #expect(await eventually { model.inputStrips.contains(InputStrip(number: 5, isLinked: true)) })
+        #expect(Date().timeIntervalSince(start) > 1)
+        #expect(model[.line(6)].value(.volume) == FaderScale.unity && model[.line(5)].value(.volume) == FaderScale.unity)
+        let levels = daemon.received.filter { $0.hasPrefix("line/ch6/volume=") }
+        #expect(levels.count > 10)
+        model.stop()
+    }
+
+    @Test func longNamesAreCutByBytes() async {
+        #expect(await eventually { model.isConnected })
+        model.rename(.line(2), to: String(repeating: "è", count: 20))
+        #expect(await eventually { model[.line(2)].name == String(repeating: "è", count: 16) })
+        model.stop()
+    }
+
     @Test func fadersAndSends() async {
         #expect(await eventually { model.isConnected })
         // Down at once.

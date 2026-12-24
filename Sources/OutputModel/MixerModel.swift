@@ -90,6 +90,7 @@ public final class MixerModel {
     @ObservationIgnored private var lastTry: (control: Control, value: DaemonLink.Value)?
     @ObservationIgnored private var dragging: Set<Control> = []
     @ObservationIgnored private var ramps: [Control: Task<Void, Never>] = [:]
+    @ObservationIgnored private var linking: [Channel: Task<Void, Never>] = [:]
     @ObservationIgnored private var senders: [Control: Task<Void, Never>] = [:]
     @ObservationIgnored private var viewers: Set<Viewer> = []
     @ObservationIgnored private var meterViews: [MeterView] = []
@@ -223,7 +224,8 @@ public final class MixerModel {
     public func rename(_ channel: Channel, to name: String) {
         guard isConnected, let control = Control(channel, .name) else { return }
         let clean = name.components(separatedBy: .controlCharacters).joined().trimmingCharacters(in: .whitespaces)
-        let text = clean.isEmpty ? self[channel].label : String(clean.prefix(Outgoing.longestText))
+        var text = clean.isEmpty ? self[channel].label : clean
+        while text.utf8.count > Outgoing.longestText { text.removeLast() }
         if text != self[channel].name { send(control, .text(text)) }
     }
 
@@ -243,13 +245,22 @@ public final class MixerModel {
     public func toggleLink(_ number: Int) {
         let left = Channel.line((number - 1) / 2 * 2 + 1), right = Channel.line((number - 1) / 2 * 2 + 2)
         guard canControl, let control = Control(left, .link) else { return }
-        let isLinked = self[left].isOn(.link)
-        if !isLinked {
-            for field in [.volume] + Field.sends where self[left].value(field) != self[right].value(field) {
-                if let control = Control(right, field) { send(control, .number(self[left].value(field))) }
-            }
+        linking[left]?.cancel()
+        linking[left] = nil
+        if self[left].isOn(.link) { return send(control, .number(0)) }
+        let levels = [.volume] + Field.sends
+        let rises = levels.contains { self[left].value($0) > self[right].value($0) }
+        for field in levels { set(right, field, to: self[left].value(field)) }
+        guard rises else { return send(control, .number(1)) }
+        // Like any level going up, the right one takes a second: link after it.
+        linking[left] = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Self.rampSeconds + 0.2))
+            guard !Task.isCancelled, let self, self.canControl else { return }
+            self.linking[left] = nil
+            // Moved in the meantime: linking now would make one of them jump.
+            guard levels.allSatisfy({ abs(self[left].value($0) - self[right].value($0)) < 0.01 }) else { return }
+            self.send(control, .number(1))
         }
-        send(control, .number(isLinked ? 0 : 1))
     }
 
     public func clearSolo() {
@@ -428,6 +439,8 @@ public final class MixerModel {
     }
 
     private func stopMoving() {
+        linking.values.forEach { $0.cancel() }
+        linking = [:]
         for control in Control.all { stop(control) }
     }
 
