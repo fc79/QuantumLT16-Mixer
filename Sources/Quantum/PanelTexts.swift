@@ -24,12 +24,14 @@ extension OutputModel {
         }
     }
 
+    var canReconnect: Bool { status == .serviceNotResponding || status == .unsupported }
+
     /// What to do about it; nil when there is nothing to do.
     var statusHelp: String? {
         switch status {
         case .searching, .connected: nil
         case .cardNotConnected:
-            String(localized: "Controlla il cavo USB e che la scheda sia accesa. Il pannello si ricollega da solo.")
+            String(localized: "Controlla il cavo USB e che la scheda sia accesa. L'app si ricollega da sola.")
         case .serviceMissing:
             String(localized: "Installalo dal sito PreSonus: l'app usa il suo servizio per parlare con la scheda.")
         case .serviceNotResponding:
@@ -77,5 +79,54 @@ enum Format {
         let rounded = (value * 10).rounded() / 10
         let sign = rounded < 0 ? "\u{2212}" : rounded > 0 ? "+" : ""
         return sign + abs(rounded).formatted(.number.precision(.fractionLength(1)))
+    }
+
+    /// A position, 0...1, as it is read on a strip.
+    static func value(_ position: Float, _ field: Field, unit: Bool = true) -> String {
+        if field.isLevel { return position <= 0 ? String(localized: "spento") : decibels(FaderScale.decibels(at: position)) }
+        if field == .pan {
+            let amount = Int(((position - 0.5) * 200).rounded())
+            if amount == 0 { return "C" }
+            return amount < 0 ? String(localized: "S \(-amount)") : String(localized: "D \(amount)")
+        }
+        return "\(Int((position * 100).rounded()))" + (unit ? "%" : "")
+    }
+
+    static func title(_ field: Field) -> String {
+        switch field {
+        case .volume: String(localized: "Fader")
+        case .mute: String(localized: "Muto")
+        case .solo: String(localized: "Solo")
+        case .mono: String(localized: "Mono")
+        case .link: String(localized: "Stereo")
+        case .pan: String(localized: "Pan")
+        case .width: String(localized: "Ampiezza")
+        case .send1: String(localized: "Mandata a Out 3/4")
+        case .send2: String(localized: "Mandata a Out 5/6")
+        case .send3: String(localized: "Mandata a Out 7/8")
+        case .send4: String(localized: "Mandata al Loopback")
+        case .name: String(localized: "Nome")
+        case .icon: String(localized: "Icona")
+        case .color: String(localized: "Colore")
+        }
+    }
+
+    /// The standard value, as an instruction.
+    static func standard(_ field: Field) -> String {
+        switch field {
+        case .volume: String(localized: "Torna a 0 dB")
+        case .pan: String(localized: "Torna al centro")
+        case .width: String(localized: "Torna al 100%")
+        default: String(localized: "Spegni la mandata")
+        }
+    }
+}
+
+extension MixerChannel {
+    /// The name given to it, and the one printed on the card if different.
+    var spokenName: String { name == label ? label : "\(name) (\(label))" }
+
+    var disabledHelp: String {
+        isDisabled ? String(localized: "Questo canale non è attivo alla frequenza di campionamento attuale") : ""
     }
 }

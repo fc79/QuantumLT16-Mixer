@@ -9,6 +9,7 @@ import UCNetCore
 struct PanelView: View {
     let model: OutputModel
     let login: LoginItem
+    var openMixer: () -> Void = {}
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -31,6 +32,7 @@ struct PanelView: View {
             .fixedSize(horizontal: false, vertical: true)
             Divider()
             mixer
+            Button(action: openMixer) { Text("Apri il mixer: ingressi e uscite").frame(maxWidth: .infinity) }.controlSize(.large)
             Divider()
             footer
         }
@@ -55,7 +57,7 @@ struct PanelView: View {
             }
             .foregroundStyle(isCalm ? Color.soft : .primary)
             if let help = model.statusHelp {
-                MessageBox(title: nil, text: help, action: canReconnect ? { model.reconnect() } : nil)
+                MessageBox(title: nil, text: help, action: model.canReconnect ? { model.reconnect() } : nil)
             } else if let failure = model.failureText {
                 MessageBox(title: "La scheda non ha confermato", text: failure) { model.retryLast() }
             }
@@ -88,7 +90,6 @@ struct PanelView: View {
     }
 
     private var isCalm: Bool { model.look == .stereo || model.status == .searching }
-    private var canReconnect: Bool { model.status == .serviceNotResponding || model.status == .unsupported }
 
     private var mixer: some View {
         HStack(spacing: 12) {
@@ -198,7 +199,7 @@ private struct MessageBox: View {
 }
 
 /// A question over the dimmed panel (a separate window would close it).
-private struct QuestionCard: View {
+struct QuestionCard: View {
     let question: OutputModel.Question
     let answer: (Bool) -> Void
     @AccessibilityFocusState private var isCancelFocused: Bool
@@ -219,6 +220,7 @@ private struct QuestionCard: View {
             }
             .controlSize(.large)
             .padding(16)
+            .frame(maxWidth: 330)
             .background(RoundedRectangle(cornerRadius: 12).fill(Color(nsColor: .windowBackgroundColor)))
             .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.separator))
             .padding(16)

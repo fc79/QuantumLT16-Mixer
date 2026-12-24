@@ -58,10 +58,4 @@ public struct Meter: Equatable, Sendable {
     /// The card itself says that the channel clipped.
     mutating func markClip() { hasClipped = true }
     public mutating func clearClip() { hasClipped = false }
-
-    /// Whether the two would be drawn the same.
-    func looksLike(_ other: Meter) -> Bool {
-        left.level == other.left.level && left.held == other.left.held && right.level == other.right.level
-            && right.held == other.right.held && hasClipped == other.hasClipped
-    }
 }

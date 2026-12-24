@@ -16,10 +16,13 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
     private let popover = NSPopover()
     private var monitors: [Any] = []
 
+    let mixerWindow: MixerWindow
+
     init(model: OutputModel) {
         self.model = model
+        mixerWindow = MixerWindow(model: model)
         super.init()
-        let host = NSHostingController(rootView: PanelView(model: model, login: login))
+        let host = NSHostingController(rootView: PanelView(model: model, login: login, openMixer: { [weak self] in self?.openMixer() }))
         host.sizingOptions = .preferredContentSize
         popover.contentViewController = host
         popover.behavior = .applicationDefined
@@ -46,12 +49,17 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
 
     private var panelWindow: NSWindow? { popover.contentViewController?.view.window }
 
+    func openMixer() {
+        popover.close()
+        mixerWindow.show()
+    }
+
     @objc private func toggle() {
         guard let button = statusItem.button else { return }
         guard !popover.isShown else { return popover.close() }
         login.refresh()
         model.setPanelVisible(true)
-        (NSApp as ForcedActivation).activate(ignoringOtherApps: true)
+        NSApp.activateNow()
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         makePanelKey()
         button.highlight(true)
@@ -112,7 +120,7 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
 
     /// What VoiceOver finds in the panel. SwiftUI's elements answer the
     /// messages of NSAccessibility without declaring the protocol.
-    private func printAccessibility(_ element: NSObject, depth: Int = 0) {
+    func printAccessibility(_ element: NSObject, depth: Int = 0) {
         func read(_ name: String) -> Any? {
             element.responds(to: NSSelectorFromString(name)) ? element.value(forKey: name) : nil
         }
@@ -182,7 +190,13 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
             }
             return swallow ? nil : event
         }
-        monitors = [outside, escape].compactMap { $0 }
+        // Clicks in the mixer window.
+        let inside = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+            nonisolated(unsafe) let event = event
+            MainActor.assumeIsolated { if let self, let window = self.mixerWindow.window, event.window === window { self.popover.close() } }
+            return event
+        }
+        monitors = [outside, inside, escape].compactMap { $0 }
     }
 }
 
@@ -194,4 +208,6 @@ private protocol ForcedActivation {
     func activate(ignoringOtherApps flag: Bool)
 }
 
-extension NSApplication: ForcedActivation {}
+extension NSApplication: ForcedActivation {
+    func activateNow() { (self as ForcedActivation).activate(ignoringOtherApps: true) }
+}

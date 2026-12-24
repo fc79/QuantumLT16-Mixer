@@ -11,6 +11,9 @@ import UCNetCore
 
 @MainActor
 enum Snapshots {
+    /// `only:<text>`: only the pictures with this in their name.
+    private static let filter = CommandLine.arguments.last.flatMap { $0.hasPrefix("only:") ? String($0.dropFirst(5)) : nil }
+
     static func write(to folder: URL) {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         _ = NSApplication.shared
@@ -20,17 +23,41 @@ enum Snapshots {
         shot("dark-muted", folder, dark: true) { $0.change(mute, to: 1) }
         shot("dark-fader-down", folder, dark: true) { $0.change(volume, to: 0.45); $0.change(mono, to: 1) }
         shot("clip", folder, login: .needsApproval) { $0.change(volume, to: 1) }
-        shot("mixer-off", folder, login: .notInstalled) { $0.change(mixer, to: 0) }
+        shot("panel-mixer-off", folder, login: .notInstalled) { $0.change(mixer, to: 0) }
         shot("question", folder, prepare: { $0.change(mute, to: 1) }, act: { $0.toggleMixer() })
         shot("not-confirmed", folder, prepare: { $0.setConfirms(false) }, act: { $0.toggleMono() })
         shot("no-card", folder, hasCard: false)
         icons(folder)
+        let changes: (FakeDaemon) -> Void = {
+            $0.change("line/ch2/mute", to: 1)
+            $0.change("line/ch3/pan", to: 0.3)
+            $0.change("line/ch1/aux1", to: 0.6)
+            $0.change("line/ch4/volume", to: 0.45)
+        }
+        let name: (OutputModel) -> Void = {
+            $0.mixer.setVisible(true, for: .window)
+            $0.mixer.rename(.line(1), to: "Chitarra di Marta")
+            $0.mixer.setColor(.main, to: 0xFF2A2AFF)
+            $0.mixer.setIcon(.output(1), to: "other/headphones")
+        }
+        shot("mixer", folder, size: Self.mixerSize, prepare: changes, act: name)
+        shot("mixer-dark-sends", folder, dark: true, size: Self.mixerSize, prepare: changes, act: { name($0); $0.mixer.faderMix = .output(1) })
+        shot("mixer-solo-clip", folder, size: NSSize(width: 960, height: 640), prepare: { changes($0); $0.change("line/ch3/solo", to: 1); $0.change("line/ch1/clip", to: 1) }, act: name)
+        shot("mixer-off", folder, dark: true, size: Self.mixerSize, prepare: { $0.change(mixer, to: 0) }, act: name)
+        shot("mixer-wide", folder, size: NSSize(width: 2560, height: 700), prepare: changes, act: name)
+        shot("mixer-question", folder, size: Self.mixerSize, prepare: { $0.change(mute, to: 1) }, act: { $0.toggleMixer() })
+        shot("mixer-no-card", folder, hasCard: false, size: Self.mixerSize)
+        shot("editor", folder, act: name) { AnyView(ChannelEditor(model: $0.mixer, channel: .line(1), close: {})) }
     }
+
+    private static let mixerSize = NSSize(width: 1360, height: 760)
 
     private static func shot(
         _ name: String, _ folder: URL, dark: Bool = false, hasCard: Bool = true, login: LoginItem.State = .on,
-        prepare: (FakeDaemon) -> Void = { _ in }, act: (OutputModel) -> Void = { _ in }
+        size: NSSize? = nil, prepare: (FakeDaemon) -> Void = { _ in }, act: (OutputModel) -> Void = { _ in },
+        view: ((OutputModel) -> AnyView)? = nil
     ) {
+        if let filter = Self.filter, !name.contains(filter) { return }
         let daemon = FakeDaemon()
         daemon.start()
         prepare(daemon)
@@ -42,14 +69,15 @@ enum Snapshots {
         let model = OutputModel(settings: settings)
         model.start()
         model.setPanelVisible(true)
-        let host = NSHostingView(rootView: PanelView(model: model, login: LoginItem(showing: login)).background(Color(nsColor: .windowBackgroundColor)))
+        let content = view?(model) ?? (size == nil ? AnyView(PanelView(model: model, login: LoginItem(showing: login))) : AnyView(MixerView(output: model)))
+        let host = NSHostingView(rootView: content.background(Color(nsColor: .windowBackgroundColor)))
         let window = NSWindow(contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: false)
         window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         window.contentView = host
         wait(1)
         act(model)
         wait(0.6)
-        host.setFrameSize(host.fittingSize)
+        host.setFrameSize(size ?? host.fittingSize)
         host.layoutSubtreeIfNeeded()
         wait(0.1)
         if let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) {

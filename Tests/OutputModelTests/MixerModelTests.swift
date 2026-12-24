@@ -176,9 +176,29 @@ struct MixerModelTests {
         #expect(await eventually { model.isConnected })
         model.setVisible(true, for: .window)
         daemon.change("line/ch7/clip", to: 1)
-        #expect(await eventually { model[.line(7)].meter.hasClipped })
+        #expect(await eventually { model[.line(7)].hasClipped })
         model.clearClip(.line(7))
-        #expect(!model[.line(7)].meter.hasClipped)
+        #expect(!model[.line(7)].hasClipped)
         model.stop()
+    }
+}
+
+@Suite("Typed values")
+struct ValueTextTests {
+    @Test(arguments: [("-3,5", FaderScale.position(of: -3.5)), ("\u{2212}3.5 dB", FaderScale.position(of: -3.5)), ("0", FaderScale.unity),
+                      ("+10", 1), ("40", 1), ("spento", 0), ("-200", 0)] as [(String, Float)])
+    func levels(_ text: String, _ position: Float) {
+        #expect(ValueText.position(of: text, for: .volume) == position)
+        #expect(ValueText.position(of: text, for: .send2) == position)
+    }
+
+    @Test func panAndWidth() {
+        #expect(ValueText.position(of: "C", for: .pan) == 0.5 && ValueText.position(of: "S 100", for: .pan) == 0)
+        #expect(ValueText.position(of: "r50", for: .pan) == 0.75 && ValueText.position(of: "80 %", for: .width) == 0.8)
+    }
+
+    @Test(arguments: ["", "abc", "nan", "inf", "3 4 x"])
+    func refusesTheRest(_ text: String) {
+        for field in [Field.volume, .pan, .width] { #expect(ValueText.position(of: text, for: field) == nil) }
     }
 }

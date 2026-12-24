@@ -23,8 +23,9 @@ public final class MixerChannel: Identifiable {
     public fileprivate(set) var label = ""
     /// Not available at the current sample rate.
     public fileprivate(set) var isDisabled = false
-    public fileprivate(set) var meter = Meter()
-    @ObservationIgnored fileprivate var movingMeter = Meter()
+    /// Not observed, as it moves all the time: see `MixerModel.onMeters`.
+    @ObservationIgnored public fileprivate(set) var meter = Meter()
+    public fileprivate(set) var hasClipped = false
 
     fileprivate init(_ id: Channel) { self.id = id }
 
@@ -91,6 +92,7 @@ public final class MixerModel {
     @ObservationIgnored private var ramps: [Control: Task<Void, Never>] = [:]
     @ObservationIgnored private var senders: [Control: Task<Void, Never>] = [:]
     @ObservationIgnored private var viewers: Set<Viewer> = []
+    @ObservationIgnored private var meterViews: [MeterView] = []
     @ObservationIgnored private var meterTimer: Timer?
     @ObservationIgnored var changed: (_ path: String?) -> Void = { _ in }
 
@@ -194,7 +196,8 @@ public final class MixerModel {
         } else if key == "disabled" {
             channel.isDisabled = value >= 0.5
         } else if key == "clip", value >= 0.5 {
-            channel.movingMeter.markClip()
+            channel.meter.markClip()
+            channel.hasClipped = true
         }
     }
 
@@ -456,14 +459,26 @@ public final class MixerModel {
             case .output(let n): peaks?.output(n)
             case .main: peaks?.main
             }
-            channel.movingMeter.update(new, at: now, style: meterStyle)
-            if !channel.movingMeter.looksLike(channel.meter) { channel.meter = channel.movingMeter }
+            channel.meter.update(new, at: now, style: meterStyle)
+            if channel.meter.hasClipped != channel.hasClipped { channel.hasClipped = channel.meter.hasClipped }
         }
+        meterViews.removeAll { $0.owner == nil }
+        meterViews.forEach { $0.update() }
+    }
+
+    private struct MeterView {
+        weak var owner: AnyObject?
+        let update: () -> Void
+    }
+
+    /// Calls back at each new reading of the meters, as long as `owner` lives.
+    public func onMeters(_ owner: AnyObject, _ update: @escaping () -> Void) {
+        meterViews.append(MeterView(owner: owner, update: update))
     }
 
     public func clearClip(_ channel: Channel) {
-        self[channel].movingMeter.clearClip()
         self[channel].meter.clearClip()
+        self[channel].hasClipped = false
     }
 
     func clearPanelClip() { panelMeter.clearClip() }

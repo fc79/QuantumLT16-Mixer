@@ -45,12 +45,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             found = { _ in }
         }
         #endif
+        NSApp.mainMenu = MixerWindow.makeMenu()
         let model = OutputModel(settings: settings, found: found)
         self.model = model
         statusItem = StatusItemController(model: model)
         model.start()
         #if DEBUG
         if CommandLine.arguments.contains("--check-popover") { statusItem?.checkPopover() }
+        if CommandLine.arguments.contains("--check-mixer"), fake != nil, let statusItem { MixerCheck(model: model.mixer, item: statusItem).run() }
+        if CommandLine.arguments.contains("--mixer") { statusItem?.openMixer() }
         #endif
     }
 
