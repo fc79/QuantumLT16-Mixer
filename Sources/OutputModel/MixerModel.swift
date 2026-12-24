@@ -258,13 +258,19 @@ public final class MixerModel {
         send(.mixer, .number(on ? 1 : 0))
     }
 
-    /// An empty name goes back to the one printed on the card.
+    /// An empty name goes back to the one printed on the card. Linked channels
+    /// share the name, or Universal Control would show it on one only.
     public func rename(_ channel: Channel, to name: String) {
-        guard isConnected, let control = Control(channel, .name) else { return }
-        let clean = name.components(separatedBy: .controlCharacters).joined().trimmingCharacters(in: .whitespaces)
-        var text = clean.isEmpty || clean == self[channel].label ? self[channel].printed : clean
-        while text.utf8.count > Outgoing.longestText { text.removeLast() }
-        if text.singleSpaced != self[channel].name { send(control, .text(text)) }
+        guard isConnected else { return }
+        var clean = name.components(separatedBy: .controlCharacters).joined().trimmingCharacters(in: .whitespaces)
+        while clean.utf8.count > Outgoing.longestText { clean.removeLast() }
+        if clean == self[channel].label { clean = "" }
+        var ids = [channel]
+        if case .line(let n) = channel, self[channel].isOn(.link) { ids.append(.line(n % 2 == 1 ? n + 1 : n - 1)) }
+        for id in ids {
+            let text = clean.isEmpty ? self[id].printed : clean
+            if text.singleSpaced != self[id].name, let control = Control(id, .name) { send(control, .text(text)) }
+        }
     }
 
     public func setIcon(_ channel: Channel, to icon: String) {

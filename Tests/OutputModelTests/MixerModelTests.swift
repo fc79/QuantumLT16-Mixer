@@ -125,6 +125,18 @@ struct MixerModelTests {
         model.stop()
     }
 
+    @Test func linkedChannelsShareTheName() async {
+        #expect(await eventually { model.isConnected })
+        func names(_ n: Int) -> [String] { [model[.line(n)].name, model[.line(n + 1)].name] }
+        model.rename(.line(9), to: "Tastiera")
+        #expect(await eventually { names(9) == ["Tastiera", "Tastiera"] })
+        model.rename(.line(9), to: "")
+        #expect(await eventually { names(9) == ["In 9", "In 10"] })
+        model.rename(.line(3), to: "Voce")
+        #expect(await eventually { names(3) == ["Voce", "In 4"] })
+        model.stop()
+    }
+
     @Test func longNamesAreCutByBytes() async {
         #expect(await eventually { model.isConnected })
         model.rename(.line(2), to: String(repeating: "è", count: 20))
