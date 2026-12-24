@@ -290,7 +290,7 @@ struct StripSwitch: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 5)
         Button(action: action) {
-            Group {
+            HStack(spacing: 4) {
                 if let symbol { Image(systemName: symbol) }
                 if let letter { Text(verbatim: letter) }
             }

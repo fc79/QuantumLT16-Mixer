@@ -62,6 +62,13 @@ struct MixerCheck {
         print("sends hidden, shorter by:", wide.height - window.frame.height)
         await click("Mandate")
         print("shown again:", window.frame)
+        for n in [1, 7] {
+            await click("In \(n), In \(n + 1), Stereo")
+            await pause(1.5)
+            print("\(n) and \(n + 1) linked by the button:", model.inputStrips.contains { $0.number == n && $0.isLinked })
+            await click("In \(n), In \(n + 1), Stereo")
+            print("split again:", model.inputStrips.contains { $0.number == n + 1 })
+        }
         await click("In 5: nome, icona e colore")
         await click("Coppia stereo con In 6")
         await pause(1.5)

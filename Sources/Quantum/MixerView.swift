@@ -52,7 +52,7 @@ struct MixerView: View {
         width(inputs.count, isOpen: inputsOpen) + width(usb.count, isOpen: usbOpen) + width(outputs.count, isOpen: outputsOpen) + 2
     }
     /// Each send takes 39 points more.
-    private var minHeight: CGFloat { 400 + (showSends ? CGFloat(outputs.count) * 39 : 0) }
+    private var minHeight: CGFloat { 427 + (showSends ? CGFloat(outputs.count) * 39 : 0) }
     private var idealWidth: CGFloat { max(Self.minWidth, groupsWidth + 1 + width(1, isOpen: true)) }
 
     var body: some View {
@@ -111,7 +111,17 @@ struct MixerView: View {
     private func channels(_ strips: [InputStrip]) -> [Channel] { strips.flatMap { [$0.channel] + ($0.partner.map { [$0] } ?? []) } }
 
     private func inputStrips(_ strips: [InputStrip]) -> some View {
-        ForEach(strips) { InputStripView(model: model, strip: $0, colorize: colorize, sends: showSends ? outputs.count : 0) }
+        // Two by two, as they can be linked: 1 and 2, 3 and 4...
+        ForEach(strips.filter { $0.number % 2 == 1 }) { left in
+            VStack(spacing: 3) {
+                HStack(spacing: StripSize.gap) {
+                    ForEach(strips.filter { ($0.number + 1) / 2 == (left.number + 1) / 2 }) {
+                        InputStripView(model: model, strip: $0, colorize: colorize, sends: showSends ? outputs.count : 0)
+                    }
+                }
+                LinkButton(model: model, left: left)
+            }
+        }
     }
 
     /// A title that opens and closes it, then its strips or their summary.
@@ -294,6 +304,20 @@ private struct InputStripView: View {
             ValueButton(parameter: parameter(field), label: label, isShort: label != nil)
             StripSlider(parameter: parameter(field), color: color).frame(height: 18)
         }
+    }
+}
+
+/// Below the two channels that it joins, as wide as both.
+private struct LinkButton: View {
+    let model: MixerModel
+    let left: InputStrip
+
+    var body: some View {
+        let (one, two) = (model[.line(left.number)], model[.line(left.number + 1)])
+        StripSwitch(title: "Stereo", letter: left.isLinked ? nil : "Stereo", symbol: "link", isOn: left.isLinked, color: .switchBlue,
+                    isEnabled: model.canControl && !one.isDisabled, owner: "\(one.label), \(two.label)",
+                    help: left.isLinked ? "Separa i due canali" : "Unisce i due canali qui sopra") { model.toggleLink(left.number) }
+            .frame(width: left.isLinked ? StripSize.width : 2 * StripSize.width + StripSize.gap)
     }
 }
 
