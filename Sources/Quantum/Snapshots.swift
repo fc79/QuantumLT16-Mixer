@@ -9,6 +9,14 @@ import OutputModel
 import SwiftUI
 import UCNetCore
 
+/// Switches are drawn in color only in the key window.
+private final class ActiveWindow: NSWindow {
+    override var isKeyWindow: Bool { true }
+    override var isMainWindow: Bool { true }
+    @objc(hasKeyAppearance) var hasKeyAppearance: Bool { true }
+    @objc(_hasKeyAppearance) var hasKeyAppearancePrivate: Bool { true }
+}
+
 @MainActor
 enum Snapshots {
     /// `only:<text>`: only the pictures with this in their name.
@@ -47,6 +55,17 @@ enum Snapshots {
         shot("narrow-no-card", folder, hasCard: false, settings: none)
         shot("narrow-not-confirmed", folder, settings: none, prepare: { $0.setConfirms(false) }, act: { $0.mixer.toggle(.main, .mono) })
         shot("narrow-question", folder, settings: none, prepare: { $0.change(mute, to: 1) }, act: { $0.toggleMixer() })
+        shot("readme", folder, prepare: {
+            for (path, value) in ["line/ch1/pan": 0.35, "line/ch2/pan": 0.65, "line/ch3/volume": 0.62, "line/ch4/volume": 0.55,
+                                  "line/ch5/mute": 1, "line/ch6/volume": 0.45, "line/ch9/volume": 0.66] { $0.change(path, to: value) }
+        }, act: { model in
+            let names = ["Guitar", "Bass", "Vocals", "Synth", "Talk"], colors: [UInt32] = [0xFF4FA3F5, 0xFF5BC27A, 0xFFE09A4F, 0xFFD07AC0, 0xFF9A9A9A]
+            for (i, name) in names.enumerated() {
+                model.mixer.rename(.line(i + 1), to: name)
+                model.mixer.setColor(.line(i + 1), to: colors[i])
+            }
+            model.mixer.rename(.line(9), to: "Drums")
+        })
         shot("mixer-off", folder, dark: true, prepare: { $0.change(mixer, to: 0) }, act: name)
         shot("mixer-question", folder, settings: [inputs: false], prepare: { $0.change(mute, to: 1) }, act: { $0.toggleMixer() })
         shot("mixer-no-card", folder, hasCard: false)
@@ -77,7 +96,7 @@ enum Snapshots {
         var size: CGSize?
         let content = view?(model) ?? AnyView(MixerView(output: model, login: LoginItem(showing: .on), screen: MixerScreen()) { size = $0 })
         let host = NSHostingView(rootView: content.background(Color(nsColor: .windowBackgroundColor)))
-        let window = NSWindow(contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: false)
+        let window = ActiveWindow(contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: false)
         window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         window.contentView = host
         wait(1)
